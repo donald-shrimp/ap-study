@@ -300,12 +300,6 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   };
   return `<div class="page-heading"><h1>${esc(partLabel)}の記録</h1><button class="button quiet" data-view="planning">学習計画</button></div>${unfinished.length?`<h2>途中の学習</h2>${unfinished.map(renderRun).join('')}`:''}${completed.length?`<h2>完了した学習 · ${completed.length}${esc(countLabel)}</h2>${completed.map(renderRun).join('')}`:''}`;
  }
- function answerConstraints(field,limit){
-  return (field.constraints||[]).flatMap(text=>text.match(/[^。]+。?/g)||[])
-   .map(text=>text.trim())
-   .filter(text=>!(/2000字/.test(text)||/^(?:原本|原問).*(?:字数|文字数).*指定(?:なし|はない)。?$/.test(text)))
-   .filter(text=>!limit||text!==limit+'字以内。');
- }
  function fieldHTML(slot,run,showLabel,waitingReview,feedback){
   const {field:f,key}=slot,r=caseResponse(run,key),locked=!!r?.submittedAt,shown=run.assistance.viewedFields.includes(key)&&mayViewAnswer(run,key),isAutomatic=r?.evaluation?.source==='automatic';
   const correctIds=shown&&f.type==='singleChoice'?caseCorrectChoiceIds(f):[];
@@ -315,7 +309,6 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const count=limit&&!locked?`<span class="small written-count" id="written-count-${esc(key)}">${length} / ${limit}字</span>`:'';
   const textEditor=limit?writtenTextGrid({value:r?.value||'',limit,locked,attributes:`${data(key)} ${count?`aria-describedby="written-count-${esc(key)}"`:''}`}):
    `<textarea rows="3" ${data(key)} maxlength="${f.maxLength||2000}" ${locked?'readonly':''}>${esc(r?.value||'')}</textarea>`;
-  const constraints=answerConstraints(f,limit);
   const input=f.type==='answerSet'?writtenAnswerSetHTML(f,r,key,shown):f.type==='singleChoice'?choices:f.type==='numeric'?`<label class="editor-field numeric-field"><span class="sr-only">${esc(f.label)}</span><span class="numeric-answer"><input type="text" inputmode="decimal" autocomplete="off" ${data(key)} maxlength="${f.maxLength}" value="${esc(r?.value||'')}" ${locked?'readonly':''}><span>${esc(f.numeric.unit)}</span></span>${locked?'':`<span class="small">${esc(numericInstruction(f))}</span>`}</label>`:`<label class="editor-field"><span class="sr-only">${esc(f.label)}</span>${textEditor}${count}</label>`;
   const resultTone=r?.skipped?'result-incorrect':isAutomatic?(r.evaluation.outcome==='correct'?'result-correct':'result-incorrect'):'result-neutral';
   const result=shown?feedbackForSlot(slot,feedback):null;
@@ -328,7 +321,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const source=result?.source?`<button class="button quiet written-answer-source" data-action="written-reference" data-ref="answer-${esc(key)}">${esc(result.source.label)}を見る</button>`:'';
   const status=resultLabel(r);
   const selfEvaluation=r?.evaluation?`<div class="written-rubric"><p class="written-field-status" id="written-rating-${esc(key)}">${esc(status)}</p>${rubric?`<details><summary>自己評価の基準</summary>${rubric}</details>`:''}</div>`:`<div class="written-rubric"><h4>${rubric?'自己評価の基準':'自己評価'}</h4>${rubric}<div class="written-self" role="group" aria-label="自己評価">${Object.entries(SELF_OUTCOMES).map(([k,label])=>`<button class="button secondary" data-action="written-rate" ${data(key)} data-outcome="${k}">${label}</button>`).join('')}</div></div>`;
-  return `<section class="written-field" ${data(key)}>${showLabel?`<h3>${esc(f.label)}</h3>`:''}${!locked&&constraints.length?`<p class="small muted">${esc(constraints.join(' '))}</p>`:''}${input}
+  return `<section class="written-field" ${data(key)}>${showLabel?`<h3>${esc(f.label)}</h3>`:''}${input}
    ${!locked?`<div class="answer-actions written-field-actions${slot.item.fields.length>1?' written-individual-actions':''}"><button class="button ${slot.item.fields.length>1?'secondary':'primary'}" data-action="written-submit" ${data(key)} ${canSubmitCaseField(f,r?.value)?'':'disabled'}>回答する</button><button class="button quiet" data-action="written-skip" ${data(key)}>${run.mode==='learning'?'解答を見る':'分からない'}</button></div>`:!shown?`<p class="written-field-status">${r.skipped?'未回答':'回答済み'}</p>${!waitingReview&&mayViewAnswer(run,key)?`<div class="answer-actions written-field-actions"><button class="button secondary" data-action="written-answer" ${data(key)}>解答・解説を見る</button></div>`:''}`:''}
    ${shown?`<section class="written-answer result ${resultTone}" aria-labelledby="written-answer-${esc(key)}"><h4 id="written-answer-${esc(key)}">${isAutomatic?esc(r.skipped?'未回答':status):'公式解答例'}</h4>${isAutomatic?'<p class="written-answer-label">正答</p>':''}${answers}${source}<details class="written-explanation" ${explanationOpen?'open':''}><summary>解説</summary><div class="explanation rich-question">${questionTextHTML(result.explanation)}</div></details>${isAutomatic?(result.reviewPoint?`<details class="written-rubric"><summary>確認ポイント</summary><p>${esc(result.reviewPoint)}</p></details>`:''):selfEvaluation}</section>`:''}
   </section>`;
@@ -351,6 +344,10 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const run=current();
   if(!run)return homeHTML();
   const c=run.material,it=c.items.find(i=>i.id===run.progress.currentItemId)||c.items[0],result=caseResult(run);
+  // Omit the appended guidance even when resuming a saved material snapshot.
+  const prompt=c.id==='ap-r04a-pm6'&&it.id==='q1'
+   ?it.prompt.replace(/\r?\n\r?\n図で回答する箇所は，線・矢印の向きと多重度，属性の下線を言葉でも説明し，原本及び公式例と照合して自己評価してください。$/,'')
+   :it.prompt;
   const feedback=feedbackForRun(run);
   const done=run.progress.status==='completed'&&result.total===run.assistance.viewedFields.length;
   const m=metadata(c.id),topic=caseTopicName(c);
@@ -383,7 +380,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(c.title)}</h1></div><div class="question-meta case-meta"><span class="badge">${esc(topic)}</span><span>${esc(m.packLabel||'')}${m.number?' · 問'+m.number:''}</span><span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span></div></header>${legalContextHTML(c)}
    <div class="written-conflict-controls">${conflictControls(row(run.id))}</div><div class="written-save-actions" ${pendingDrafts.has(run.id)?'':'hidden'}><button class="button secondary" data-action="written-retry">保存を再試行</button></div>
    <div class="written-mobile-tabs" role="group" aria-label="問題の表示"><button class="button secondary" data-action="written-pane" data-pane="questions" aria-pressed="${run.progress.pane==='questions'}">設問・回答</button><button class="button secondary" data-action="written-pane" data-pane="body" aria-pressed="${run.progress.pane==='body'}">問題文</button></div>
-   <div class="written-layout" data-pane="${run.progress.pane}"><section class="panel written-body" tabindex="0" aria-label="共通本文"><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section><section class="panel written-items" aria-label="設問と回答">${itemNavigation}<h2 class="written-panel-title${c.items.length>1?' sr-only':''}">${c.items.length>1?esc(it.label):'回答'}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}<div class="question-stem rich-question case-prompt">${questionTextHTML(it.prompt)}</div>${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
+   <div class="written-layout" data-pane="${run.progress.pane}"><section class="panel written-body" tabindex="0" aria-label="共通本文"><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section><section class="panel written-items" aria-label="設問と回答">${itemNavigation}<h2 class="written-panel-title${c.items.length>1?' sr-only':''}">${c.items.length>1?esc(it.label):'回答'}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}<div class="question-stem rich-question case-prompt">${questionTextHTML(prompt)}</div>${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
  }
  function topicsHTML(){return `<div class="page-heading"><h1>分野から選ぶ</h1></div>${modeHTML()}<div class="case-topics">${caseTopics.map(t=>{const list=eligibleCases().filter(c=>caseTopicId(c)===t.id);if(!list.length)return '';return `<section class="panel case-topic"><button class="field-start" data-action="written-recommend" data-topic="${esc(t.id)}" ${list.some(usable)?'':'disabled'}><span><strong class="field-name">${esc(t.name)}</strong><span class="small muted case-topic-count">${list.length}${esc(countLabel)}</span></span><span class="field-direction"><span class="field-arrow" aria-hidden="true">→</span></span></button><details><summary>問題を選ぶ</summary>${caseRows(list,{topicId:t.id})}</details></section>`;}).join('')}</div>`;}
  function html(){return view==='reflection'&&availableExplanation(current())?reflectionHTML():view==='reflection'?studyHTML():view==='planning'?getPlanViews().planningHTML():view==='study'?studyHTML():view==='topics'?topicsHTML():view==='packs'?packsHTML():view==='pack'?packHTML():['history','review'].includes(view)?historyHTML():homeHTML();}
