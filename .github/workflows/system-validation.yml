@@ -126,5 +126,12 @@ jobs:
           python tests/fp2-202505-published.py
           python tests/fp2-202409-published.py
           python tests/design-language.py
+          HITOMON_SPLIT_ARTIFACTS="$RUNNER_TEMP/hitomon-written-split" python tests/written-split.py
           python tests/image-cache.py
           python tests/pwa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: written-split-screenshots
+          path: ${{ runner.temp }}/hitomon-written-split
+          if-no-files-found: ignore

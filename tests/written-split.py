@@ -1,0 +1,271 @@
+"""AP written split layout, pointer input, draft retention and visual viewport handling."""
+import functools
+import os
+import shutil
+import tempfile
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from browser_storage import open_written_case
+
+ROOT = Path(__file__).resolve().parents[1]
+ART = Path(os.environ.get('HITOMON_SPLIT_ARTIFACTS') or tempfile.mkdtemp(prefix='hitomon-written-split-'))
+ART.mkdir(parents=True, exist_ok=True)
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def layout_ratio(layout):
+    return layout.evaluate("""el => {
+        const horizontal = el.dataset.axis === 'horizontal';
+        const size = horizontal ? 'offsetWidth' : 'offsetHeight';
+        return el.children[0][size] / (el[size] - el.children[1][size]);
+    }""")
+
+
+def no_page_scroll(page):
+    assert page.evaluate("""() => window.scrollY === 0 &&
+        document.documentElement.scrollWidth <= innerWidth + 1""")
+    assert page.evaluate("() => document.documentElement.scrollHeight <= innerHeight + 1")
+
+
+def touch_resize(session, separator, delta):
+    rect = separator.bounding_box()
+    x, y = round(rect['x'] + rect['width'] / 2), round(rect['y'] + rect['height'] / 2)
+    session.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    for step in [delta // 2, delta]:
+        session.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + step}]})
+    session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+
+
+def prepare(context, url):
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(url + 'ap/?part=written&entry=home')
+    page.locator('.quick-start').wait_for()
+    open_written_case(page, 'ap-r07h-pm8')
+    return page, errors
+
+
+def programmatic_scroll(pane, offset):
+    return pane.evaluate('(el, offset) => {el.scrollTop = offset; return el.scrollTop;}', offset)
+
+
+def tap_visual(page, pane, control):
+    control.scroll_into_view_if_needed()
+    offset = pane.evaluate('el => el.scrollTop')
+    rect, visible = control.bounding_box(), pane.bounding_box()
+    top = max(rect['y'], visible['y'])
+    bottom = min(rect['y'] + rect['height'], visible['y'] + visible['height'])
+    page.touchscreen.tap(rect['x'] + rect['width'] / 2, (top + bottom) / 2)
+    return offset
+
+
+def check_mobile(browser, url, input_protocol):
+    options = {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True}
+    with browser.new_context(**options) as context:
+        context.add_init_script("""(() => {
+          const viewport = new EventTarget();
+          Object.assign(viewport, {height: innerHeight, offsetTop: 0, scale: 1});
+          Object.defineProperty(window, 'visualViewport', {value: viewport});
+          window.addEventListener('resize', () => { viewport.height = innerHeight; });
+        })()""")
+        page, errors = prepare(context, url)
+        split = page.locator('.written-split')
+        body = page.locator('.written-body')
+        answers = page.locator('.written-items')
+        divider = page.get_by_role('separator', name='本文と解答の表示割合')
+        editor = answers.locator('textarea').first
+        answer_button = answers.get_by_role('button', name='まとめて答え合わせ')
+        expect(split).to_have_attribute('data-pane', 'split')
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        assert body.bounding_box()['y'] < answers.bounding_box()['y']
+        assert abs(layout_ratio(split) - .6) < .025
+        expect(answers.locator('.case-prompt')).to_contain_text('答えよ')
+        no_page_scroll(page)
+
+        for width in [320, 390]:
+            page.set_viewport_size({'width': width, 'height': 844})
+            expect(body).to_be_visible()
+            expect(editor).to_be_visible()
+            no_page_scroll(page)
+
+        if input_protocol:
+            session = context.new_cdp_session(page)
+            touch_resize(session, divider, -65)
+            assert layout_ratio(split) < .55
+        else:
+            divider.press('ArrowUp')
+            assert layout_ratio(split) < .59
+
+        ratio = layout_ratio(split)
+        # Scroll the two regions without moving the document or the other region.
+        body_offset = programmatic_scroll(body, 350)
+        assert body_offset == 350 and answers.evaluate('el => el.scrollTop') == 0
+        assert programmatic_scroll(answers, 300) > 0
+        assert body.evaluate('el => el.scrollTop') == body_offset
+        no_page_scroll(page)
+
+        editor.fill('監査の手順')
+        page.get_by_role('button', name='本文のみ', exact=True).click()
+        expect(answers).to_be_hidden()
+        assert body.evaluate('el => el.scrollTop') == body_offset
+        page.get_by_role('button', name='解答のみ', exact=True).click()
+        expect(body).to_be_hidden()
+        expect(editor).to_have_value('監査の手順')
+        page.get_by_role('button', name='分割', exact=True).click()
+        assert body.evaluate('el => el.scrollTop') == body_offset
+        expect(editor).to_have_value('監査の手順')
+
+        # Navigating small questions replaces answer controls while the reading pane survives.
+        reading_pane = body.element_handle()
+        nav = answers.locator('.written-item-nav button')
+        nav.nth(1).click()
+        expect(nav.nth(1)).to_have_attribute('aria-current', 'step')
+        assert body.evaluate('(el, previous) => el === previous', reading_pane)
+        assert body.evaluate('el => el.scrollTop') == body_offset
+        nav.first.click()
+        expect(editor).to_have_value('監査の手順')
+        assert body.evaluate('el => el.scrollTop') == body_offset
+
+        figure = body.get_by_role('button', name='図を拡大する').first
+        figure.locator('img').evaluate("img => {img.loading = 'eager'; return img.decode();}")
+        figure_offset = tap_visual(page, body, figure)
+        dialog = page.locator('#image-dialog')
+        expect(dialog).to_be_visible()
+        expect(dialog.locator('img')).to_have_attribute('alt', figure.locator('img').get_attribute('alt'))
+        dialog.get_by_role('button', name='画像を拡大').click()
+        dialog.get_by_role('button', name='閉じる').click()
+        expect(dialog).to_be_hidden()
+        expect(figure).to_be_focused()
+        expect(body).to_have_js_property('scrollTop', figure_offset)
+
+        page.reload()
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        expect(editor).to_have_value('監査の手順')
+        assert abs(layout_ratio(split) - ratio) < .025
+        expect(body).to_have_js_property('scrollTop', figure_offset)
+
+        page.set_viewport_size({'width': 844, 'height': 390})
+        expect(divider).to_have_attribute('aria-orientation', 'vertical')
+        assert body.bounding_box()['x'] < answers.bounding_box()['x']
+        assert abs(layout_ratio(split) - .6) < .025
+        if input_protocol:
+            page.screenshot(path=str(ART / 'mobile-landscape.png'))
+        page.set_viewport_size({'width': 390, 'height': 844})
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        assert abs(layout_ratio(split) - ratio) < .025
+
+        editor.fill('')
+        editor.focus()
+        if input_protocol:
+            session.send('Input.imeSetComposition', {'text': 'かんさ', 'selectionStart': 3, 'selectionEnd': 3})
+            expect(editor).to_have_value('かんさ')
+            saved_editor = editor.element_handle()
+        page.evaluate("""() => {
+            Object.assign(visualViewport, {height: 330, offsetTop: 65});
+            visualViewport.dispatchEvent(new Event('resize'));
+            visualViewport.dispatchEvent(new Event('scroll'));
+        }""")
+        expect(split).to_have_attribute('data-compact', '')
+        expect(editor).to_be_focused()
+        page.wait_for_function("""() => {
+            const editor = document.activeElement.getBoundingClientRect();
+            const pane = document.querySelector('.written-items').getBoundingClientRect();
+            return editor.top >= pane.top && editor.bottom <= pane.bottom &&
+                pane.bottom <= visualViewport.height + visualViewport.offsetTop;
+        }""")
+        if input_protocol:
+            assert editor.evaluate('(el, previous) => el === previous', saved_editor)
+            session.send('Input.insertText', {'text': '監査'})
+        else:
+            editor.fill('監査')
+        expect(editor).to_have_value('監査')
+        expect(answer_button).to_be_enabled()
+        if input_protocol:
+            page.screenshot(path=str(ART / 'keyboard-split.png'), clip={'x': 0, 'y': 65, 'width': 390, 'height': 330})
+        page.get_by_role('button', name='解答のみ', exact=True).click()
+        answer_button.scroll_into_view_if_needed()
+        assert answer_button.bounding_box()['y'] + answer_button.bounding_box()['height'] <= 395
+        expect(editor).to_have_value('監査')
+        if input_protocol:
+            page.screenshot(path=str(ART / 'keyboard-viewport.png'), clip={'x': 0, 'y': 65, 'width': 390, 'height': 330})
+        page.evaluate("""() => {
+            Object.assign(visualViewport, {height: innerHeight, offsetTop: 0});
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        expect(split).not_to_have_attribute('data-compact', '')
+        page.get_by_role('button', name='分割', exact=True).click()
+        expect(editor).to_have_value('監査')
+
+        open_written_case(page, 'ap-r07h-pm1')
+        table_zoom = body.get_by_role('button', name='表を拡大').first
+        body.locator('figure img').first.evaluate("img => {img.loading = 'eager'; return img.decode();}")
+        offset = tap_visual(page, body, table_zoom)
+        expect(dialog.locator('table')).to_be_visible()
+        dialog.get_by_role('button', name='閉じる').click()
+        expect(body).to_have_js_property('scrollTop', offset)
+        assert not errors, errors
+
+
+def check_desktop(browser, url):
+    with browser.new_context(viewport={'width': 1440, 'height': 900}) as context:
+        page, errors = prepare(context, url)
+        layout = page.locator('.written-split')
+        divider = page.get_by_role('separator', name='本文と解答の表示割合')
+        body = page.locator('.written-body')
+        answers = page.locator('.written-items')
+        expect(divider).to_have_attribute('aria-orientation', 'vertical')
+        assert abs(layout_ratio(layout) - .6) < .015
+        assert body.bounding_box()['x'] < answers.bounding_box()['x']
+        assert body.bounding_box()['y'] == answers.bounding_box()['y']
+        no_page_scroll(page)
+        page.screenshot(path=str(ART / 'desktop.png'))
+        body.hover()
+        page.mouse.wheel(0, 400)
+        expect(body).to_have_js_property('scrollTop', 400)
+        expect(answers).to_have_js_property('scrollTop', 0)
+        no_page_scroll(page)
+
+        rect = divider.bounding_box()
+        x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x - 120, y, steps=6)
+        page.mouse.up()
+        assert layout_ratio(layout) < .55
+        divider.press('ArrowRight')
+        changed = layout_ratio(layout)
+        assert .50 < changed < .60
+        page.reload()
+        expect(divider).to_have_attribute('aria-orientation', 'vertical')
+        assert abs(layout_ratio(layout) - changed) < .015
+        page.set_viewport_size({'width': 390, 'height': 844})
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        assert abs(layout_ratio(layout) - .6) < .02
+        open_written_case(page, 'ap-r07h-pm1')
+        page.locator('.written-items textarea').first.scroll_into_view_if_needed()
+        page.screenshot(path=str(ART / 'mobile-portrait.png'))
+        assert not errors, errors
+
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = os.environ.get('HITOMON_TEST_URL', f'http://127.0.0.1:{server.server_port}/')
+try:
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch(executable_path=shutil.which('chromium')) as browser:
+            check_desktop(browser, url)
+            check_mobile(browser, url, input_protocol=True)
+        if os.environ.get('HITOMON_SPLIT_WEBKIT') == '1':
+            with playwright.webkit.launch() as browser:
+                check_mobile(browser, url, input_protocol=False)
+finally:
+    server.shutdown()
+print(f'PASS AP written split. Screenshots: {ART}')

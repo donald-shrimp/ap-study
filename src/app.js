@@ -195,7 +195,8 @@ function render(focus = true, preserveY = null) {
   updateTextSize();
   const displayView=activeView();document.querySelectorAll('.nav-item').forEach(b=>{const v=['home','study','mocks','packs','pack','reflection'].includes(displayView)?'home':['history','planning','diagnostics','diagnostic','review','mock-records'].includes(displayView)?'history':'topics',active=b.dataset.view===v;b.classList.toggle('active',active);active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');});
   if(state.view==='home'){displayedEntryActions=entryActions();displayedNextAction=displayedEntryActions[state.settings.lastEntry]||nextAction();}
-  main.innerHTML = (isWritten()?written?.html()||'<p>大問を読み込んでいます。</p>':state.view==='mocks'&&planner?planner.views().mocksHTML():state.view==='mock-records'&&planner?planner.views().mockDetailHTML():state.view==='flashcards'&&cards?cards.html():state.view==='planning'&&planner ? planner.views().planningHTML() : state.view==='diagnostics'&&planner ? planner.views().diagnosticsHTML() : state.view==='diagnostic'&&planner ? planner.views().diagnosticHTML() : state.view==='study' && current() ? views().studyHTML() : state.view==='topics' ? views().topicsHTML() : state.view==='review' ? views().reviewHTML() : state.view==='history' ? views().historyHTML() : state.view==='materials' ? views().materialsHTML() : views().homeHTML());
+  if(isWritten()&&written)written.renderInto(main);
+  else main.innerHTML = (isWritten()?'<p>大問を読み込んでいます。</p>':state.view==='mocks'&&planner?planner.views().mocksHTML():state.view==='mock-records'&&planner?planner.views().mockDetailHTML():state.view==='flashcards'&&cards?cards.html():state.view==='planning'&&planner ? planner.views().planningHTML() : state.view==='diagnostics'&&planner ? planner.views().diagnosticsHTML() : state.view==='diagnostic'&&planner ? planner.views().diagnosticHTML() : state.view==='study' && current() ? views().studyHTML() : state.view==='topics' ? views().topicsHTML() : state.view==='review' ? views().reviewHTML() : state.view==='history' ? views().historyHTML() : state.view==='materials' ? views().materialsHTML() : views().homeHTML());
 
   if(activeView()==='planning')planner?.restoreDrafts();
   if (focus) { main.focus({preventScroll:true}); window.scrollTo(0, preserveY ?? 0); }
@@ -265,9 +266,48 @@ function finish(status) {
 
 function openImage(id,index) {
   const q=question(id),src=q.sourceImages[index];if(!src)return;
-  $('#image-title').textContent=`${examLabel(q)} 問${q.number}`;
-  $('#image-scroll').innerHTML=`<img src="${src}" alt="${esc(q.source)}の拡大画像" style="width:${Math.max(900,q.imageSizes[index].width)}px">`;
-  $('#image-dialog').showModal();$('#image-scroll').scrollTo(0,0);
+  const image=new Image();
+  image.src=src;
+  image.alt=`${q.source}の拡大画像`;
+  image.style.width=`${Math.max(900,q.imageSizes[index].width)}px`;
+  openImageDialog(`${examLabel(q)} 問${q.number}`,image);
+}
+function openImageDialog(title,visual){
+  const scroll=$('#image-scroll');
+  $('#image-title').textContent=title;
+  scroll.replaceChildren(visual);
+  $('#image-dialog').showModal();
+  scroll.scrollTo(0,0);
+}
+function openWrittenVisual(button){
+  const pane=button.closest('.written-body'),offset=pane.scrollTop;
+  $('#image-dialog').addEventListener('close',()=>{
+    if(!button.isConnected)return;
+    button.focus({preventScroll:true});
+    pane.scrollTop=offset;
+  },{once:true});
+  const figure=button.closest('figure'),image=button.querySelector('img');
+  if(figure&&image){
+    const enlarged=new Image();
+    enlarged.src=image.currentSrc||image.src;
+    enlarged.alt=image.alt;
+    enlarged.style.width=`${Math.max(600,image.naturalWidth)}px`;
+    openImageDialog(figure.querySelector('figcaption')?.textContent||'図の拡大',enlarged);
+  }else{
+    const table=button.nextElementSibling.querySelector('table').cloneNode(true);
+    table.querySelectorAll('[id],[tabindex]').forEach(el=>{el.removeAttribute('id');el.removeAttribute('tabindex');});
+    table.classList.add('written-enlarged-table');
+    openImageDialog('表の拡大',table);
+  }
+}
+function zoomImageDialog(factor){
+  const visual=$('#image-scroll').firstElementChild;
+  if(visual instanceof HTMLImageElement){
+    visual.style.width=`${Math.max(600,Math.min(4000,visual.clientWidth*factor))}px`;
+  }else if(visual){
+    const size=parseFloat(getComputedStyle(visual).fontSize);
+    visual.style.setProperty('--figure-size',`${Math.max(12,Math.min(48,size*factor))}px`);
+  }
 }
 function download(data,name,raw=false) { const url=URL.createObjectURL(new Blob([raw?data:JSON.stringify(data,null,2)],{type:'application/json'})); const a=document.createElement('a'); a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 async function openEditor(id) {
@@ -282,7 +322,7 @@ main.addEventListener('toggle',e=>{const d=e.target;if(!d.matches?.('.original-q
 main.addEventListener('click',async e=>{
   const el=e.target.closest('[data-action],[data-view]'); if(!el) return;
   if(el.dataset.view) { if(['all','paperless','desk'].includes(el.dataset.paperMode))state.settings.paperMode=el.dataset.paperMode;go(el.dataset.view,{reviewTopicId:el.dataset.reviewTopicId,reviewPartId:el.dataset.reviewPartId});if(el.dataset.openAi)await planner?.action({dataset:{action:'open-ai'}});return; }
-  const action=el.dataset.action;if(action==='offline-open'){await manageOffline(el);return;}if(isWritten()){if(action==='plan-start'){await written.action({dataset:{action:'written-plan'}});return;}const result=await written?.action(el);if(result?.ai)aiHandoff.open();if(result)return;if(await planner?.action(el))return;return;} const a=current();
+  const action=el.dataset.action;if(action==='written-visual'){openWrittenVisual(el);return;}if(action==='offline-open'){await manageOffline(el);return;}if(isWritten()){if(action==='plan-start'){await written.action({dataset:{action:'written-plan'}});return;}const result=await written?.action(el);if(result?.ai)aiHandoff.open();if(result)return;if(await planner?.action(el))return;return;} const a=current();
   try {
   if(await personal?.action(el))return;
   if(await cards?.action(el))return;
@@ -327,7 +367,8 @@ document.querySelectorAll('header [data-view], .sidebar [data-view]').forEach(b=
 main.addEventListener('toggle',e=>planner?.toggle(e.target),true);
 main.addEventListener('focusin',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.focus(topic.id);});
 main.addEventListener('focusout',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.blur(topic.id);});
-main.addEventListener('input',e=>{if(isWritten()&&written?.input(e.target))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
+main.addEventListener('compositionend',e=>{if(isWritten())written?.input(e.target);});
+main.addEventListener('input',e=>{if(isWritten()&&(e.isComposing||written?.input(e.target)))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
 main.addEventListener('change',async e=>{
   if(e.target.id==='import-cards'){try{await cards.importFile(e.target.files[0]);}catch(error){notice(error.message+' 現在の記録は変更していません。');}finally{e.target.value='';}return;}
   if(await cards?.change(e.target))return;
@@ -344,8 +385,8 @@ main.addEventListener('change',async e=>{
 $('#catalog-form')?.addEventListener('submit',e=>e.preventDefault());
 main.addEventListener('submit',async e=>{if(['catalog-form','exam-form','phase-form'].includes(e.target.id)||e.target.dataset.planningForm)e.preventDefault();await planner?.submit(e.target);});
 $('#close-image').addEventListener('click',()=>$('#image-dialog').close());
-$('#image-zoom-in').addEventListener('click',()=>{const img=$('#image-scroll img');img.style.width=`${Math.min(4000,img.clientWidth*1.25)}px`;});
-$('#image-zoom-out').addEventListener('click',()=>{const img=$('#image-scroll img');img.style.width=`${Math.max(600,img.clientWidth/1.25)}px`;});
+$('#image-zoom-in').addEventListener('click',()=>zoomImageDialog(1.25));
+$('#image-zoom-out').addEventListener('click',()=>zoomImageDialog(1/1.25));
 async function manageOffline(el){
  try{
   const {openOffline}=await import('./features/offline.js');

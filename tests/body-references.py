@@ -4,7 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from browser_storage import open_written_case
 ROOT=Path(__file__).resolve().parents[1];ART=Path(tempfile.mkdtemp(prefix='hitomon-body-references-'))
 class Quiet(SimpleHTTPRequestHandler):
@@ -55,15 +55,15 @@ try:
   }''',cases)
   open_written_case(pg,'ap-r07h-pm8')
   pg.evaluate('async()=>{await Promise.all([...document.querySelectorAll(".written-body img")].map(img=>{img.loading="eager";return img.decode();}));}')
-  assert pg.locator('.written-body figure a').all_text_contents()==['','']
+  expect(pg.locator('.written-body figure [data-action=written-visual]')).to_have_count(2)
   assert pg.locator('.written-body #written-ref-figure-1').evaluate('e=>e.tagName')=='FIGURE'
-  pg.locator('[data-action=written-reference]').click();pg.locator('.written-layout[data-pane=body]').wait_for();pg.locator('#written-ref-figure-1').screenshot(path=str(ART/'pm8-figure1.png'))
-  field=pg.locator('.written-field').first;field.locator('textarea').fill('保持する回答');pg.reload();pg.locator('.written-layout').wait_for();assert pg.locator('textarea').first.input_value()=='保持する回答';assert pg.locator('.written-body figure a').all_text_contents()==['','']
+  pg.locator('[data-action=written-reference]').click();expect(pg.locator('.written-layout')).to_have_attribute('data-pane','split');pg.locator('#written-ref-figure-1').screenshot(path=str(ART/'pm8-figure1.png'))
+  field=pg.locator('.written-field').first;field.locator('textarea').fill('保持する回答');pg.reload();pg.locator('.written-layout').wait_for();assert pg.locator('textarea').first.input_value()=='保持する回答';expect(pg.locator('.written-body figure [data-action=written-visual]')).to_have_count(2)
   for width in [320,390,1440]:
    pg.set_viewport_size({'width':width,'height':1000})
    if width<=390:pg.locator('[data-action=written-pane][data-pane=body]').click()
    assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1');pg.screenshot(path=str(ART/f'pm8-{width}.png'))
-  open_written_case(pg,'ap-r07h-pm6');pg.locator('[data-action=written-reference]').click();pg.locator('.written-layout[data-pane=body]').wait_for();
+  open_written_case(pg,'ap-r07h-pm6');pg.locator('[data-action=written-reference]').click();expect(pg.locator('.written-layout')).to_have_attribute('data-pane','split');
   assert pg.locator('#written-ref-blank-a').evaluate('e=>e.closest("figure").id')=='written-ref-figure-1'
   pg.locator('#written-ref-blank-a').evaluate('e=>e.scrollIntoView({block:"start"})');assert pg.locator('#written-ref-blank-a').evaluate('e=>Math.abs(e.getBoundingClientRect().top-e.closest("figure").getBoundingClientRect().top)')<24
   assert not errors,errors;b.close()
