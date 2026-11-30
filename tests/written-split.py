@@ -68,30 +68,24 @@ def programmatic_scroll(pane, offset):
     return pane.evaluate('(el, offset) => {el.scrollTop = offset; return el.scrollTop;}', offset)
 
 
-def tap_visual(control):
-    # The figure can be taller than the pane. Put its top edge in view before tapping.
+def open_visual(control):
+    # The figure can be taller than the pane. Put its top edge in view before opening it.
     control.evaluate("""async el => {
         const pane = el.closest('.written-body');
         pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         el.addEventListener('click', () => {
-            el.dataset.scrollAtTap = String(pane.scrollTop);
+            el.dataset.scrollAtOpen = String(pane.scrollTop);
         }, {once: true});
     }""")
-    control.tap(position={'x': 16, 'y': 16})
+    control.click(position={'x': 16, 'y': 16})
     expect(control.page.locator('#image-dialog')).to_be_visible()
-    return float(control.get_attribute('data-scroll-at-tap'))
+    return float(control.get_attribute('data-scroll-at-open'))
 
 
 def check_mobile(browser, url, input_protocol):
     options = {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True}
     with browser.new_context(**options) as context:
-        context.add_init_script("""(() => {
-          const viewport = new EventTarget();
-          Object.assign(viewport, {height: innerHeight, offsetTop: 0, scale: 1});
-          Object.defineProperty(window, 'visualViewport', {value: viewport});
-          window.addEventListener('resize', () => { viewport.height = innerHeight; });
-        })()""")
         page, errors = prepare(context, url)
         split = page.locator('.written-split')
         body = page.locator('.written-body')
@@ -150,7 +144,7 @@ def check_mobile(browser, url, input_protocol):
 
         figure = body.get_by_role('button', name='図を拡大する').first
         figure.locator('img').evaluate("img => {img.loading = 'eager'; return img.decode();}")
-        figure_offset = tap_visual(figure)
+        figure_offset = open_visual(figure)
         dialog = page.locator('#image-dialog')
         expect(dialog).to_be_visible()
         expect(dialog.locator('img')).to_have_attribute('alt', figure.locator('img').get_attribute('alt'))
@@ -187,7 +181,10 @@ def check_mobile(browser, url, input_protocol):
             expect(editor).to_have_value('かんさ')
             saved_editor = editor.element_handle()
         page.evaluate("""() => {
-            Object.assign(visualViewport, {height: 330, offsetTop: 65});
+            Object.defineProperties(visualViewport, {
+                height: {value: 330, configurable: true},
+                offsetTop: {value: 65, configurable: true}
+            });
             visualViewport.dispatchEvent(new Event('resize'));
             visualViewport.dispatchEvent(new Event('scroll'));
         }""")
@@ -220,7 +217,8 @@ def check_mobile(browser, url, input_protocol):
         if input_protocol:
             page.screenshot(path=str(ART / 'keyboard-viewport.png'), clip={'x': 0, 'y': 65, 'width': 390, 'height': 330})
         page.evaluate("""() => {
-            Object.assign(visualViewport, {height: innerHeight, offsetTop: 0});
+            delete visualViewport.height;
+            delete visualViewport.offsetTop;
             visualViewport.dispatchEvent(new Event('resize'));
         }""")
         expect(split).not_to_have_attribute('data-compact', '')
@@ -233,7 +231,7 @@ def check_mobile(browser, url, input_protocol):
         open_written_case(page, 'ap-r07h-pm1')
         table_zoom = body.get_by_role('button', name='表を拡大').first
         body.locator('figure img').first.evaluate("img => {img.loading = 'eager'; return img.decode();}")
-        offset = tap_visual(table_zoom)
+        offset = open_visual(table_zoom)
         expect(dialog.locator('table')).to_be_visible()
         dialog.get_by_role('button', name='閉じる').click()
         expect(body).to_have_js_property('scrollTop', offset)
