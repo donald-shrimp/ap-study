@@ -96,6 +96,10 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'playwright>=1.50,<2'
       - run: python -m playwright install --with-deps chromium
+      - name: Verify the written split layout
+        env:
+          HITOMON_SPLIT_ARTIFACTS: ${{ runner.temp }}/hitomon-written-split
+        run: python tests/written-split.py
       - name: Verify storage, recovery, shared study UI and PWA updates
         shell: bash
         run: |
@@ -128,3 +132,9 @@ jobs:
           python tests/design-language.py
           python tests/image-cache.py
           python tests/pwa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: written-split-screenshots
+          path: ${{ runner.temp }}/hitomon-written-split
+          if-no-files-found: ignore

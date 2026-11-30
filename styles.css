@@ -234,7 +234,7 @@
 .workspace>.content:has(> main > .written-layout){max-width:none}
 
 .written-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;align-items:start}
-.written-body{max-height:calc(100dvh - 175px);overflow:auto;position:sticky;top:24px;scrollbar-gutter:stable}
+.written-layout:not(.written-split)>.written-body{max-height:calc(100dvh - 175px);overflow:auto;position:sticky;top:24px;scrollbar-gutter:stable}
 .written-body .question-table{min-width:0;width:100%;table-layout:auto}
 .written-body .question-table th,.written-body .question-table td{overflow-wrap:anywhere;white-space:normal}
 .written-body .question-figure img{width:100%;height:auto;cursor:zoom-in}
@@ -256,7 +256,105 @@
  .written-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:12px}
  .written-case-header>:is(.case-heading,.case-meta){margin-bottom:0}
 }
-@media(max-width:1000px){.written-layout{grid-template-columns:minmax(0,1fr)}.written-body{position:static;max-height:none}.written-mobile-tabs{display:flex;gap:8px;margin:16px 0}.written-layout[data-pane=questions]>.written-body,.written-layout[data-pane=body]>.written-items{display:none}.written-mobile-tabs [aria-pressed=true]{background:light-dark(#eaf2fa,#30465f)}.written-field textarea{font-size:calc(.8rem * var(--study-text-scale,1))}}
+@media(max-width:1000px){
+ .written-layout:not(.written-split){grid-template-columns:minmax(0,1fr)}
+ .written-layout:not(.written-split)>.written-body{position:static;max-height:none}
+ .written-mobile-tabs{display:flex;gap:8px;margin:16px 0}
+ .written-layout:not(.written-split)[data-pane=questions]>.written-body,
+ .written-layout:not(.written-split)[data-pane=body]>.written-items{display:none}
+ .written-field textarea{font-size:calc(.8rem * var(--study-text-scale,1))}
+}
+.written-mobile-tabs [aria-pressed=true]{background:light-dark(#eaf2fa,#30465f)}
+html:has(.written-split){overflow:hidden;overscroll-behavior:none}
+body:has(.written-split){position:fixed;inset:0;overflow:clip}
+.workspace:has(.written-split),main:has(>.written-split){min-height:0}
+.workspace:has(.written-split)>.content{padding-block:8px 0}
+.content:has(.written-split)>.app-footer{display:none}
+main:has(>.written-split)>.written-toolbar{
+ flex-direction:row;align-items:center;margin-bottom:4px
+}
+main:has(>.written-split)>.written-toolbar>.study-back-button{
+ position:relative;z-index:1;appearance:none;overflow:visible;
+ min-width:0;min-height:24px;height:24px;padding:0 10px;border-radius:7px;box-shadow:none
+}
+/* Extend into the surrounding spacing without increasing the toolbar height. */
+main:has(>.written-split)>.written-toolbar>.study-back-button::after{
+ content:"";position:absolute;inset:-9px -1px auto;height:44px
+}
+main:has(>.written-split)>.written-toolbar .page-note{flex-basis:auto;padding:0;line-height:1.35}
+main:has(>.written-split) .written-case-header{
+ display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-bottom:6px
+}
+main:has(>.written-split) .written-case-header>:is(.case-heading,.case-meta){margin:0}
+main:has(>.written-split) .written-case-header h1{
+ margin:0;font-size:clamp(1rem,2.2vw,1.4rem);overflow-wrap:anywhere
+}
+body:has(.written-split[data-compact])>.topbar,
+main:has(>.written-split[data-compact])>.written-case-header,
+main:has(>.written-split[data-keyboard])>.written-toolbar{display:none}
+.workspace:has(.written-split[data-compact]){position:fixed;inset-inline:0;top:var(--written-top,0px)}
+.written-layout.written-split{
+ --written-divider-size:20px;
+ display:flex;flex-direction:column;align-items:stretch;gap:0;
+ height:var(--written-height,60dvh);min-width:0
+}
+@media(min-width:650px){.written-layout.written-split{flex-direction:row}}
+.written-split>.panel{
+ flex:1 1 0;min-width:0;min-height:0;margin:0;overflow:auto;
+ overscroll-behavior:contain;scroll-padding-block:8px;
+}
+.written-split[data-pane=split]>.written-body{
+ flex:0 0 calc((100% - var(--written-divider-size)) * var(--written-vertical-ratio,.6))
+}
+@media(min-width:650px){
+ .written-split[data-pane=split]>.written-body{
+  flex-basis:calc((100% - var(--written-divider-size)) * var(--written-horizontal-ratio,.6))
+ }
+}
+.written-split>.panel[hidden],.written-divider[hidden]{display:none}
+.written-split>.written-items{overflow-wrap:anywhere}
+.written-split .written-item-nav{
+ flex-wrap:nowrap;gap:4px;margin:-4px -4px 6px;padding:4px;
+ overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin
+}
+.written-split .written-item-nav .button{flex-shrink:0}
+.written-split .case-prompt{margin-bottom:12px}
+.written-split[data-typing] textarea:not(.written-text-grid):focus{
+ height:4.5rem;min-height:0
+}
+.written-divider{
+ display:grid;place-items:center;flex:0 0 var(--written-divider-size);min-height:0;min-width:0;
+ touch-action:none;cursor:row-resize
+}
+.written-divider::before{
+ content:"";width:28px;height:3px;border-radius:3px;background:var(--muted)
+}
+@media(min-width:650px){
+ .written-divider{cursor:col-resize}
+ .written-divider::before{width:3px;height:28px}
+}
+/* Keep a 44px touch target around the handle in the narrower gutter. */
+@media(any-pointer:coarse){
+ .written-divider{position:relative;z-index:1}
+ .written-divider::after{
+  content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:56px;height:44px
+ }
+}
+@media(any-pointer:coarse) and (min-width:650px){
+ .written-divider::after{width:44px;height:56px}
+}
+.written-split[data-resizing]{user-select:none}
+.written-divider:focus-visible,.written-split>.panel:focus-visible{
+ outline:2px solid var(--accent);outline-offset:-2px
+}
+#image-scroll .written-enlarged-table{
+ width:max-content;min-width:100%;max-width:none;font-size:var(--figure-size,1.125rem)
+}
+.written-enlarged-table :is(td,th){font-size:inherit}
+@media(max-width:1000px){
+ .written-split>.panel{padding:12px}
+}
 
 /* Keep selected answers distinct when system colors suppress backgrounds/shadows. */
 @media(forced-colors:active){.choice:has(input:checked){outline:2px solid Highlight;outline-offset:-3px}.choice:has(input:focus-visible){outline-offset:4px}}

@@ -1,18 +1,23 @@
 import {esc} from '../utils.js';
 import {questionTextHTML} from './question-text.js';
 
-export function caseBodyHTML(c,baseURL,referenceTargets={}){
+export function caseBodyHTML(c,baseURL,referenceTargets={}, {inlineZoom=false}={}){
  let body=c.body,html='';
  for(const f of c.bodyFigures||[]){
   const pos=body.indexOf(f.anchor);if(pos<0)continue;
-  html+=questionTextHTML(body.slice(0,pos))+`<figure class="question-figure"><a href="${esc(new URL(f.image,baseURL))}" target="_blank" rel="noopener" aria-label="図を拡大する"><img src="${esc(new URL(f.image,baseURL))}" alt="${esc(f.alt)}" loading="lazy"></a><figcaption>${esc(f.caption)}</figcaption></figure>`;
+  const src=esc(new URL(f.image,baseURL));
+  const image=`<img src="${src}" alt="${esc(f.alt)}" loading="lazy">`;
+  const control=inlineZoom
+   ?`<button type="button" class="source-image-button image-zoom-target" data-action="written-visual" aria-label="図を拡大する">${image}</button>`
+   :`<a href="${src}" target="_blank" rel="noopener" aria-label="図を拡大する">${image}</a>`;
+  html+=questionTextHTML(body.slice(0,pos))+`<figure class="question-figure">${control}<figcaption>${esc(f.caption)}</figcaption></figure>`;
   body=body.slice(pos+f.anchor.length);
  }
- return addBodyReferences(html+questionTextHTML(body),c.bodyRefs,referenceTargets);
+ return addBodyReferences(html+questionTextHTML(body),c.bodyRefs,referenceTargets,{inlineZoom});
 }
 
 // Reference markers belong to rendered text or figure elements, never attributes.
-export function addBodyReferences(html,refs={},referenceTargets={}){
+export function addBodyReferences(html,refs={},referenceTargets={}, {inlineZoom=false}={}){
  const template=document.createElement('template');template.innerHTML=html;
  const root=template.content;
  const mark=(element,id,kind='text')=>{
@@ -48,6 +53,14 @@ export function addBodyReferences(html,refs={},referenceTargets={}){
   if(!refs?.[source]||!refs?.[target]||targets.has('written-ref-'+source))continue;
   const figure=targets.get('written-ref-'+target);
   if(figure?.tagName==='FIGURE')mark(figure,'written-ref-'+source,'figure');
+ }
+ if(inlineZoom)for(const table of root.querySelectorAll('.question-table-scroll')){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='button quiet';
+  button.dataset.action='written-visual';
+  button.textContent='表を拡大';
+  table.before(button);
  }
  return template.innerHTML;
 }

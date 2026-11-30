@@ -1,5 +1,5 @@
 // Bump the release and the matching URLs in index.html/app.js when changing the shell.
-const RELEASE = '20261129-written-answer-copy';
+const RELEASE = '20261130-written-split';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = `hitomon-${ROOT.pathname}`;
 const SHELL_CACHE = `${PREFIX}shell-${RELEASE}`;
@@ -10,7 +10,7 @@ const CORE = [
   'src/domain/decimal-answer.js','src/domain/legal-context.js','src/ui/legal-context.js',
   'src/domain/study-queue.js','src/domain/offline-assets.js','src/features/offline.js','src/features/offline-store.js',
   'src/storage/sync-cursor.js',
-  'src/v2/records.js', 'src/v2/resources.js', 'src/domain/case-study.js', 'src/domain/case-answer-set.js', 'src/domain/case-field.js', 'src/domain/case-feedback.js', 'src/domain/answer-grading.js', 'src/features/written.js',
+  'src/v2/records.js', 'src/v2/resources.js', 'src/domain/case-study.js', 'src/domain/case-answer-set.js', 'src/domain/case-field.js', 'src/domain/case-feedback.js', 'src/domain/answer-grading.js', 'src/features/written.js', 'src/ui/written-split.js',
   'src/domain/sync-status.js', 'src/ui/sync-status.js', 'src/domain/guest-import.js', 'src/ui/plan-conflict.js', 'src/content/errors.js',
   'src/ui/qualification-navigation.js', 'src/domain/study-target.js', 'src/domain/qualification-features.js',
   'index.html', `app.js?v=${RELEASE}`, `styles.css?v=${RELEASE}`, 'pwa.js',

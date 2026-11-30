@@ -58,7 +58,7 @@ try:
   field=pg.locator('.written-field').first;answer=field.locator('textarea');assert pg.locator('.written-items .button.primary:not([disabled])').count()==0;answer.fill('デザイン検証用の回答');expect(field.locator('[data-action=written-submit]')).to_be_enabled();assert pg.locator('.written-items .button.primary:not([disabled])').count()==1;pg.reload();pg.locator('.written-layout').wait_for();assert pg.locator('textarea').first.input_value()=='デザイン検証用の回答'
   expect(pg.locator('#main')).not_to_contain_text('2000字')
   expect(field.locator('h3')).to_have_count(0)
-  pg.locator('[data-action=written-pane][data-pane=body]').click();expect(pg.locator('.written-body')).to_be_visible();screenshot(pg,'ap-body');pg.locator('[data-action=written-pane][data-pane=questions]').click();screenshot(pg,'ap-fields')
+  expect(pg.locator('.written-body')).to_be_visible();expect(pg.locator('.written-items')).to_be_visible();screenshot(pg,'ap-split')
   pg.locator('[data-action=written-submit]').click();expect(pg.locator('.written-answer h4').first).to_be_focused()
   expect(pg.locator('.written-explanation').first).to_have_attribute('open','')
   expect(pg.get_by_role('button',name='次の小問')).to_have_count(0)
@@ -71,7 +71,7 @@ try:
    assert pg.locator('.sidebar').is_hidden()
    for scale in [50,140]:
     pg.evaluate('(v)=>document.documentElement.style.setProperty("--study-text-scale",v)',str(scale/100));assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
-    assert pg.locator('.study-back-button').evaluate('e=>e.getBoundingClientRect().height')>=44
+    pause=pg.locator('.study-back-button');assert pause.evaluate('e=>e.getBoundingClientRect().height')==24;assert pause.evaluate("e=>getComputedStyle(e,'::after').height")=='44px'
   pg.evaluate('document.documentElement.style.setProperty("--study-text-scale","1")')
   open_written_case(pg,'ap-r07a-pm1',mode='exam')
   expect(pg.locator('.sidebar')).to_be_hidden()
