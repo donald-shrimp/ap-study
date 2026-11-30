@@ -68,14 +68,13 @@ def programmatic_scroll(pane, offset):
     return pane.evaluate('(el, offset) => {el.scrollTop = offset; return el.scrollTop;}', offset)
 
 
-def tap_visual(page, pane, control):
-    control.scroll_into_view_if_needed()
-    offset = pane.evaluate('el => el.scrollTop')
-    rect, visible = control.bounding_box(), pane.bounding_box()
-    top = max(rect['y'], visible['y'])
-    bottom = min(rect['y'] + rect['height'], visible['y'] + visible['height'])
-    page.touchscreen.tap(rect['x'] + rect['width'] / 2, (top + bottom) / 2)
-    return offset
+def tap_visual(control):
+    # Locator.tap can scroll the pane to hit the control. Record the position at the click.
+    control.evaluate("""el => el.addEventListener('click', () => {
+        el.dataset.scrollAtTap = String(el.closest('.written-body').scrollTop);
+    }, {once: true})""")
+    control.tap()
+    return float(control.get_attribute('data-scroll-at-tap'))
 
 
 def check_mobile(browser, url, input_protocol):
@@ -145,7 +144,7 @@ def check_mobile(browser, url, input_protocol):
 
         figure = body.get_by_role('button', name='図を拡大する').first
         figure.locator('img').evaluate("img => {img.loading = 'eager'; return img.decode();}")
-        figure_offset = tap_visual(page, body, figure)
+        figure_offset = tap_visual(figure)
         dialog = page.locator('#image-dialog')
         expect(dialog).to_be_visible()
         expect(dialog.locator('img')).to_have_attribute('alt', figure.locator('img').get_attribute('alt'))
@@ -226,7 +225,7 @@ def check_mobile(browser, url, input_protocol):
         open_written_case(page, 'ap-r07h-pm1')
         table_zoom = body.get_by_role('button', name='表を拡大').first
         body.locator('figure img').first.evaluate("img => {img.loading = 'eager'; return img.decode();}")
-        offset = tap_visual(page, body, table_zoom)
+        offset = tap_visual(table_zoom)
         expect(dialog.locator('table')).to_be_visible()
         dialog.get_by_role('button', name='閉じる').click()
         expect(body).to_have_js_property('scrollTop', offset)
