@@ -26,8 +26,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const emptyReflection=()=>({scroll:0,open:[]});
  let reflectionReturnRunId=null,reflection=emptyReflection(),explanation=null,reflectionLoading=false,reflectionFailed=false;
  let individualActionsKey=null;
- // AP written study keeps its reading view in the device-local checkpoint.
- const usesSplit=qualification.id==='ap';
+ // Each case keeps its reading position in the device-local checkpoint.
  let splitController,splitPositions={};
  const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`;
  function splitPosition(run){
@@ -56,14 +55,14 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const validate=(kind,value)=>{if(kind!=='case')throw Error('大問の保存形式を確認できません。');return validateCaseRun(value,qualification);};
  const checkpointKey=(identity,examPartId=partId())=>`hitomon-v2:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
  let cpKey;
- function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions:usesSplit?splitPositions:undefined,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
+ function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
  async function bind({loadMaterial=true}={}){splitController?.capture();splitController?.destroy();splitController=null;const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
   feedbackCases=feedback;
   originalCases=new Map(materials.filter(c=>c.examPartId===partId()).map(c=>[c.id,c]));
   cases=[...originalCases.values()].map(c=>withAnswerSets(c,revisions[c.id]));await refreshAvailability();activeIdentity=identity;cpKey=checkpointKey(identity);let cp;try{cp=JSON.parse(localStorage.getItem(cpKey));}catch{}
   currentId=runs().some(r=>r.id===cp?.currentId)?cp.currentId:null;contexts=Object.fromEntries(Object.entries(cp?.contexts||{}).filter(([id,scope])=>runs().some(r=>r.id===id)&&validCaseScope(scope,qualification,catalog())));browsePackId=catalog().some(e=>e.packId===cp?.browsePackId)?cp.browsePackId:null;studyMode=cp?.studyMode==='exam'?'exam':'learning';view=['home','history','topics','study','planning','review','packs','pack','reflection'].includes(cp?.view)?cp.view:'home';if(['study','reflection'].includes(view)&&!current())view='home';if(current()&&cp?.cursor){const candidate=structuredClone(current());candidate.progress={...candidate.progress,...cp.cursor};try{validate('case',candidate);Object.assign(current().progress,cp.cursor);}catch{}}
   splitPositions={};
-  if(usesSplit)for(const run of runs()){
+  for(const run of runs()){
    const saved=cp?.splitPositions?.[run.id];
    if(saved)splitPositions[run.id]=writtenSplitPosition(run,saved);
   }
@@ -296,7 +295,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const anchors=Object.entries(feedback?.fields||{}).filter(([,value])=>value.source)
    .map(([key,value])=>['answer-'+key,{text:value.source.anchor}]);
   const material=anchors.length?{...c,bodyRefs:{...c.bodyRefs,...Object.fromEntries(anchors)}}:c;
-  return caseBodyHTML(material,content.rootURL||document.baseURI,metadata(c.id).referenceTargets,{inlineZoom:usesSplit});
+  return caseBodyHTML(material,content.rootURL||document.baseURI,metadata(c.id).referenceTargets,{inlineZoom:true});
  }
  function originals(c){const url=c.sourceRecord?.questionUrl;if(!c.sourceImages.length&&!url&&!c.source)return '';return `<details class="written-originals"><summary>原本・出典</summary><p class="small muted">${esc(c.source)}</p>${!getOnline()?'原本はオンラインで参照できます。':c.sourceImages.map((p,i)=>`<a href="${esc(new URL(p,document.baseURI))}" target="_blank" rel="noopener">原本 ${i+1}ページ ↗</a>`).join(' · ')+(url?`<p><a href="${esc(url)}" target="_blank" rel="noopener">公式問題PDF ↗</a></p>`:'')}</details>`;}
  function modeHTML(){return `<details class="case-options"><summary>学習の設定</summary><label class="case-mode">解答の確認<select name="written-study-mode"><option value="learning" ${studyMode==='learning'?'selected':''}>小問ごと</option><option value="exam" ${studyMode==='exam'?'selected':''}>最後にまとめて</option></select></label></details>`;}
@@ -393,12 +392,10 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    const showLabel=slots.length>1||!it.prompt.trim()&&!['回答','解答','記述'].includes(label);
    return fieldHTML(slot,run,showLabel,waitingReview,feedback);
   }).join('');
-  const pane=usesSplit?'split':run.progress.pane;
   return `<div class="study-toolbar written-toolbar">${studyBackButton({view:'home',label:done?'ホーム':'中断',home:done})}${earlyEnd}${returning?`<button class="button secondary written-reflection-return" data-action="written-reflection-open">振り返りに戻る</button>`:''}${result.total>1?`<p class="page-note">回答 ${result.submitted} / ${result.total}${answerUnit}</p>`:''}</div>
    <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(c.title)}</h1></div><div class="question-meta case-meta"><span class="badge">${esc(topic)}</span><span>${esc(m.packLabel||'')}${m.number?' · 問'+m.number:''}</span><span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span></div></header>${legalContextHTML(c)}
    <div class="written-conflict-controls">${conflictControls(row(run.id))}</div><div class="written-save-actions" ${pendingDrafts.has(run.id)?'':'hidden'}><button class="button secondary" data-action="written-retry">保存を再試行</button></div>
-   ${usesSplit?'':`<div class="written-mobile-tabs" role="group" aria-label="問題の表示"><button class="button secondary" data-action="written-pane" data-pane="questions" aria-pressed="${run.progress.pane==='questions'}">設問・回答</button><button class="button secondary" data-action="written-pane" data-pane="body" aria-pressed="${run.progress.pane==='body'}">問題文</button></div>`}
-   <div class="written-layout${usesSplit?' written-split':''}" data-pane="${pane}" ${usesSplit?`data-run="${esc(run.id)}" data-online="${getOnline()}"`:''}><section class="panel written-body" tabindex="0" aria-label="共通本文" ${usesSplit?'id="written-body"':''}><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section>${usesSplit?'<div class="written-divider" role="separator" aria-label="本文と解答の表示割合" aria-controls="written-body" tabindex="0"></div>':''}<section class="panel written-items" aria-label="設問と回答" ${usesSplit?'tabindex="0"':''}>${itemNavigation}<h2 class="written-panel-title${c.items.length>1?' sr-only':''}">${c.items.length>1?esc(it.label):'回答'}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}<div class="question-stem rich-question case-prompt">${questionTextHTML(prompt)}</div>${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
+   <div class="written-layout written-split" data-pane="split" data-run="${esc(run.id)}" data-online="${getOnline()}"><section class="panel written-body" id="written-body" tabindex="0" aria-label="共通本文"><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section><div class="written-divider" role="separator" aria-label="本文と解答の表示割合" aria-controls="written-body" tabindex="0"></div><section class="panel written-items" tabindex="0" aria-label="設問と回答">${itemNavigation}<h2 class="written-panel-title${c.items.length>1?' sr-only':''}">${c.items.length>1?esc(it.label):'回答'}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}<div class="question-stem rich-question case-prompt">${questionTextHTML(prompt)}</div>${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
  }
  function topicsHTML(){return `<div class="page-heading"><h1>分野から選ぶ</h1></div>${modeHTML()}<div class="case-topics">${caseTopics.map(t=>{const list=eligibleCases().filter(c=>caseTopicId(c)===t.id);if(!list.length)return '';return `<section class="panel case-topic"><button class="field-start" data-action="written-recommend" data-topic="${esc(t.id)}" ${list.some(usable)?'':'disabled'}><span><strong class="field-name">${esc(t.name)}</strong><span class="small muted case-topic-count">${list.length}${esc(countLabel)}</span></span><span class="field-direction"><span class="field-arrow" aria-hidden="true">→</span></span></button><details><summary>問題を選ぶ</summary>${caseRows(list,{topicId:t.id})}</details></section>`;}).join('')}</div>`;}
  function html(){return view==='reflection'&&availableExplanation(current())?reflectionHTML():view==='reflection'?studyHTML():view==='planning'?getPlanViews().planningHTML():view==='study'?studyHTML():view==='topics'?topicsHTML():view==='packs'?packsHTML():view==='pack'?packHTML():['history','review'].includes(view)?historyHTML():homeHTML();}
@@ -428,12 +425,10 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  else if(action==='written-item')await advanceItem(el.dataset.id);
  else if(action==='written-review-start'||action==='written-review-partial')await startExamReview({partial:action==='written-review-partial'});
  else if(action==='written-reference'){
-  if(splitController)splitController.reveal('body');
-  else await edit(run=>{run.progress.pane='body';run.updatedAt=new Date().toISOString();});
+  splitController?.reveal('body');
   const target=document.getElementById('written-ref-'+el.dataset.ref);
   if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
  }
- else if(action==='written-pane')await edit(run=>{run.progress.pane=el.dataset.pane;run.updatedAt=new Date().toISOString();});
  else if(action==='written-remote'){await flush({allowUncommitted:true});await workspace.resolve(el.dataset.id,false);pendingDrafts.delete(el.dataset.id);draftDOM=pendingDrafts.size>0;rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-fork'){await flush({allowUncommitted:true});const r=row(el.dataset.id),copy=structuredClone(pendingDrafts.get(r.id)||r.payload);copy.id='case--'+crypto.randomUUID();await persist(copy,0);if(contexts[r.id])contexts[copy.id]=structuredClone(contexts[r.id]);await workspace.resolve(r.id,false);pendingDrafts.delete(r.id);draftDOM=pendingDrafts.size>0;if(currentId===r.id)currentId=copy.id;checkpoint();rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-ai'){
   const fieldKey=key||document.querySelector('[name="written-ai-field"]')?.value,run=current();
   if(fieldKey&&run?.assistance.viewedFields.includes(fieldKey)&&mayViewAnswer(run,fieldKey)){aiKey=fieldKey;return {ai:true};}
@@ -476,7 +471,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   splitController?.capture();
   splitController?.destroy();
   splitController=null;
-  const next=html(),previous=usesSplit?main.querySelector('.written-split'):null;
+  const next=html(),previous=main.querySelector('.written-split');
   if(previous&&previous.dataset.run===currentId&&previous.dataset.online===String(getOnline())&&view==='study'){
    // Keep decoded figures, expanded sources and the reading pane's scroll geometry.
    const template=document.createElement('template');
@@ -485,7 +480,10 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    main.replaceChildren(template.content);
   }else main.innerHTML=next;
  }
- function trackPageScroll(){if(splitController){splitController.capture();return;}if(view==='reflection'){rememberReflection();return;}if(view!=='study'||!current())return;const offset=window.scrollY,key=matchMedia('(max-width:1000px)').matches&&current().progress.pane==='body'?'bodyScroll':'questionScroll';edit(r=>{r.progress[key]=offset;},{render:false,remember:false});}
+ function trackPageScroll(){
+  if(splitController)splitController.capture();
+  else if(view==='reflection')rememberReflection();
+ }
  function restoreDOM(){
   if(view==='reflection'&&availableExplanation(current())){restoreReflectionDOM();return;}
   const run=current();
@@ -495,21 +493,9 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    if(toggle.isConnected)individualActionsKey=toggle.open?toggle.dataset.item:null;
   });
   const layout=document.querySelector('.written-split');
-  if(layout){
-   window.scrollTo(0,0);
-   splitController=mountWrittenSplit(layout,splitPosition(run),splitKey,checkpoint);
-   return;
-  }
-  const key=matchMedia('(max-width:1000px)').matches&&run.progress.pane==='body'?'bodyScroll':'questionScroll';
-  window.scrollTo(0,run.progress[key]);
-  const panel=document.querySelector('.written-body');
-  if(panel){
-   panel.scrollTop=run.progress.bodyScroll;
-   panel.addEventListener('scroll',()=>{
-    const offset=panel.scrollTop;
-    edit(r=>{r.progress.bodyScroll=offset;},{render:false,remember:false});
-   },{passive:true});
-  }
+  if(!layout)return;
+  window.scrollTo(0,0);
+  splitController=mountWrittenSplit(layout,splitPosition(run),splitKey,checkpoint);
  }
  function backupContexts(){const all={};if(activeIdentity)for(const p of qualification.examParts.filter(p=>p.unit==='cases')){try{Object.assign(all,JSON.parse(localStorage.getItem(checkpointKey(activeIdentity,p.id)))?.contexts||{});}catch{}}Object.assign(all,contexts);return Object.fromEntries(Object.entries(all).filter(([id,s])=>allRuns().some(r=>r.id===id&&r.examPartId===s?.examPartId)&&validCaseScope(s,qualification,catalog())));}
  function backup(){return {format:'hitomon-case-backup',version:2,qualificationId:qualification.id,runs:allRuns().map(r=>pendingDrafts.get(r.id)||r),studyContexts:structuredClone(backupContexts()),activeRunId:currentId};}

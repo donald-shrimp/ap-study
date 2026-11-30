@@ -12,7 +12,11 @@ def wait_value(pg,case_id,value):
  expected=json.dumps({'id':case_id,'value':value},ensure_ascii=False)
  wait_for_async(pg,"async()=>{const e="+expected+",{createLocalStore}=await import('/src/storage/local.js'),s=createLocalStore({qualificationId:'fp2',rootPath:'/'});try{const i=await s.identity(),{createWorkspaceStore}=await import('/src/storage/workspace.js'),w=createWorkspaceStore({...i,rootPath:'/',namespaceName:'written',validate:()=>{}});try{return (await w.read()).some(r=>r.payload.caseId===e.id&&r.payload.responses['q1--amount']?.value===e.value);}finally{await w.close();}}finally{await s.close();}}")
 def decode_figure(pg):
- pg.locator('[data-action=written-pane][data-pane=body]').click();pg.locator('.written-layout[data-pane=body]').wait_for();pg.locator('.written-body img').wait_for(state='visible');pg.wait_for_function('(()=>{const i=document.querySelector(".written-body img");return i?.complete&&i.naturalWidth>0})()');pg.locator('[data-action=written-pane][data-pane=questions]').click();pg.locator('.written-layout[data-pane=questions]').wait_for()
+ pg.locator('.written-body img').evaluate("img=>{img.loading='eager';return img.decode();}")
+ pg.get_by_role('button',name='図を拡大する').click()
+ pg.locator('#image-dialog').wait_for(state='visible')
+ pg.locator('#close-image').click()
+ pg.locator('#image-dialog').wait_for(state='hidden')
 class Quiet(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
 with tempfile.TemporaryDirectory(prefix='fp2-flow-root-') as d:
@@ -28,16 +32,25 @@ with tempfile.TemporaryDirectory(prefix='fp2-flow-root-') as d:
    for n in range(4):
     key='q1--b'+str(n);pg.locator(f'input[data-written-key="{key}"][value=true]').check();pg.locator(f'[data-action=written-submit][data-written-key="{key}"]').click();pg.locator(f'section.written-field[data-written-key="{key}"] fieldset[disabled]').wait_for()
    for key in ['q1--amount','q1--ratio']:pg.locator(f'[data-action=written-submit][data-written-key="{key}"]').click();pg.locator(f'section.written-field[data-written-key="{key}"] input[readonly]').wait_for()
-   pg.locator('[data-action=written-ai][data-written-key="q1--amount"]').click();pg.locator('#ai-handoff-dialog').wait_for(state='visible');prompt=pg.locator('#ai-handoff-preview').input_value();assert '円' in prompt and '1490000' in prompt and '2026-04-01' in prompt and 'synthetic-b' not in prompt;pg.locator('#ai-handoff-close').click()
-   nav(pg,'history');assert '1問に取り組んだ' in pg.locator('#main').inner_text();assert 'synthetic-b' not in pg.locator('#main').inner_text();assert '6欄中6欄正解' in pg.locator('#main').inner_text()
+   pg.locator('[name=written-ai-field]').select_option('q1--amount');pg.locator('[data-action=written-ai]').click();pg.locator('#ai-handoff-dialog').wait_for(state='visible');prompt=pg.locator('#ai-handoff-preview').input_value();assert '円' in prompt and '1490000' in prompt and '2026-04-01' in prompt and 'synthetic-b' not in prompt;pg.locator('#ai-handoff-close').click()
+   nav(pg,'history');records=pg.locator('.written-record');records.first.wait_for()
+   assert records.count()==1 and 'synthetic-b' not in records.first.inner_text()
+   records.first.get_by_text('評価の内訳',exact=True).click()
+   assert '自動判定 6 / 6欄正解' in records.first.inner_text()
    select_target(pg,'kinzai-personal','fp2');pg.locator('.study-entry [data-action=written-resume]').click();pg.locator('input[data-written-key="q1--amount"]').wait_for();assert pg.locator('input[data-written-key="q1--amount"]').input_value()=='7';pg.locator('[data-action=written-submit]').click();pg.locator('input[readonly]').wait_for();nav(pg,'history');assert 'synthetic-a' not in pg.locator('#main').inner_text()
    pg.locator('[data-view=planning]').first.click();open_plan_ai(pg)
+   pg.get_by_text('JSON・フォーマット',exact=True).click()
    with pg.expect_download() as event:pg.locator('[data-action=export-summary]').click()
    path=ART/'summary.json';event.value.save_as(str(path));summary=json.loads(path.read_text());parts={p['examPartId']:p for p in summary['learningByPart']};assert parts['jafp-practical']['completedCases']==1 and parts['kinzai-personal']['completedCases']==1
    open_data_management(pg)
    with pg.expect_download() as event:pg.locator('#export-state').click()
    path=ART/'backup.json';event.value.save_as(str(path));backup=json.loads(path.read_text());assert len(backup['writtenBackup']['runs'])==2 and len(backup['records'])==1;assert all(r['material']['sourceRecord']['legalAsOf']=='2026-04-01' for r in backup['writtenBackup']['runs']);pg.get_by_role('button',name='設定を閉じる').click()
-   select_target(pg,'jafp-practical','fp2');nav(pg,'home');open_offline(pg);pg.locator('[data-offline-save]').wait_for();pg.locator('[data-offline-select=all]').click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for();pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for();pg.locator('[data-action=written-start]').first.click();pg.locator('.written-layout').wait_for();decode_figure(pg);pg.locator('input[data-written-key="q1--amount"]').fill('１４９００００');wait_value(pg,'synthetic-a','１４９００００');pg.reload();pg.locator('input[data-written-key="q1--amount"]').wait_for();assert pg.locator('input[data-written-key="q1--amount"]').input_value()=='１４９００００'
+   select_target(pg,'jafp-practical','fp2');nav(pg,'home');open_offline(pg)
+   save=pg.locator('[data-offline-save]');save.wait_for();pg.locator('[data-offline-select=all]').click()
+   if save.is_enabled():
+    save.click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for()
+   else:pg.locator('#offline-message').filter(has_text='すべて保存済みです').wait_for()
+   pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for();pg.locator('[data-action=written-start]').first.click();pg.locator('.written-layout').wait_for();decode_figure(pg);pg.locator('input[data-written-key="q1--amount"]').fill('１４９００００');wait_value(pg,'synthetic-a','１４９００００');pg.reload();pg.locator('input[data-written-key="q1--amount"]').wait_for();assert pg.locator('input[data-written-key="q1--amount"]').input_value()=='１４９００００'
    for width in [320,390,1440]:
     pg.set_viewport_size({'width':width,'height':900});assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1');assert pg.locator('.numeric-answer').first.evaluate('(e)=>{const i=e.querySelector("input").getBoundingClientRect(),u=e.querySelector("span").getBoundingClientRect();return u.x>=i.right&&Math.abs((i.y+i.height/2)-(u.y+u.height/2))<5;}')
    pg.screenshot(path=str(ART/'numeric-offline.png'),full_page=True);assert not errors,errors

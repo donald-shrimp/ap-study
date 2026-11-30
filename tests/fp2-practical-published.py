@@ -31,7 +31,6 @@ try:
      image.scroll_into_view_if_needed();image.evaluate('(img)=>img.decode()');assert image.evaluate('(img)=>img.naturalWidth>0')
    for width in [320,390,1440]:
     pg.set_viewport_size({'width':width,'height':1000})
-    if width<1000:pg.locator('[data-action=written-pane][data-pane=body]').click();pg.locator('.written-layout[data-pane=body]').wait_for()
     assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(n,width)
     if n in [15,16,33,39] and width in [390,1440]:pg.screenshot(path=str(scratch/f'preview-q{n:02}-{width}.png'))
    open_written_field_actions(pg)
@@ -40,12 +39,22 @@ try:
     for f in i['fields']:
      key=i['id']+'--'+f['id'];selector=f'[data-written-key="{key}"]'
      if f['type']=='singleChoice':
-      choice=next(a for a in f['choices'] if a['label']==f['referenceAnswers'][0]);pg.locator('input'+selector+f'[value="{choice["id"]}"]').check()
+      choice=next(a for a in f['choices'] if a['label']==f['referenceAnswers'][0])
+      control=pg.locator('input'+selector+f'[value="{choice["id"]}"]')
+      control.locator('..').click();assert control.is_checked()
      else:pg.locator('input'+selector).fill(f['referenceAnswers'][0])
      pg.locator('[data-action=written-submit]'+selector).click();pg.locator('section.written-field'+selector).filter(has_text='自動判定：正解').wait_for()
    print('checked',n,flush=True)
-  pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for();open_offline(pg);pg.locator('[data-offline-save]').wait_for();pg.locator('[data-offline-select=all]').click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for()
-  open_written_case(pg,'fp2-202605-jafp-q16');pg.locator('.written-layout').wait_for();pg.wait_for_function('Array.from(document.querySelectorAll(".written-body img")).every(i=>i.complete&&i.naturalWidth>0)');assert pg.locator('.written-body img').count()==1
+  pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for()
+  open_offline(pg);save=pg.locator('[data-offline-save]');save.wait_for()
+  pg.locator('[data-offline-select=all]').click()
+  if save.is_enabled():
+   save.click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000)
+  else:pg.locator('#offline-message').filter(has_text='すべて保存済みです').wait_for()
+  pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for()
+  open_written_case(pg,'fp2-202605-jafp-q16');pg.locator('.written-layout').wait_for()
+  image=pg.locator('.written-body img');assert image.count()==1
+  image.scroll_into_view_if_needed();image.evaluate('(img)=>img.decode()');assert image.evaluate('(img)=>img.naturalWidth>0')
   pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for()
   open_written_case(pg,'fp2-202605-jafp-q04');pg.locator('input[data-written-key="item1--yield"]').fill('0.435');pg.reload();pg.locator('input[data-written-key="item1--yield"]').wait_for();assert pg.locator('input[data-written-key="item1--yield"]').input_value()=='0.435'
   ctx.set_offline(False);open_data_management(pg)
