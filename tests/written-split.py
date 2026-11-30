@@ -45,6 +45,15 @@ def touch_resize(session, separator, delta):
     session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
 
 
+def mouse_resize(page, divider, delta):
+    rect = divider.bounding_box()
+    x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + delta, y, steps=6)
+    page.mouse.up()
+
+
 def prepare(context, url):
     page = context.new_page()
     errors = []
@@ -213,6 +222,27 @@ def check_mobile(browser, url, input_protocol):
         expect(dialog.locator('table')).to_be_visible()
         dialog.get_by_role('button', name='閉じる').click()
         expect(body).to_have_js_property('scrollTop', offset)
+
+        editor.fill('検証用の解答')
+        if input_protocol:
+            touch_resize(session, divider, -360)
+        else:
+            divider.press('Home')
+        expect(divider).to_have_attribute('aria-valuenow', '0')
+        expect(body).to_be_hidden()
+        expect(editor).to_have_value('検証用の解答')
+        if input_protocol:
+            touch_resize(session, divider, 160)
+        else:
+            divider.press('ArrowDown')
+        expect(body).to_be_visible()
+        expect(body).to_have_js_property('scrollTop', offset)
+        divider.press('End')
+        expect(divider).to_have_attribute('aria-valuenow', '100')
+        expect(answers).to_be_hidden()
+        divider.press('ArrowUp')
+        expect(editor).to_have_value('検証用の解答')
+        no_page_scroll(page)
         assert not errors, errors
 
 
@@ -235,12 +265,7 @@ def check_desktop(browser, url):
         expect(answers).to_have_js_property('scrollTop', 0)
         no_page_scroll(page)
 
-        rect = divider.bounding_box()
-        x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
-        page.mouse.move(x, y)
-        page.mouse.down()
-        page.mouse.move(x - 120, y, steps=6)
-        page.mouse.up()
+        mouse_resize(page, divider, -120)
         assert layout_ratio(layout) < .55
         divider.press('ArrowRight')
         changed = layout_ratio(layout)
@@ -248,6 +273,23 @@ def check_desktop(browser, url):
         page.reload()
         expect(divider).to_have_attribute('aria-orientation', 'vertical')
         assert abs(layout_ratio(layout) - changed) < .015
+
+        rect = divider.bounding_box()
+        mouse_resize(page, divider, 1439 - rect['x'] - rect['width'] / 2)
+        expect(answers).to_be_hidden()
+        expect(divider).to_have_attribute('aria-valuenow', '100')
+        expect(divider).to_be_visible()
+        page.reload()
+        expect(answers).to_be_hidden()
+        expect(divider).to_have_attribute('aria-valuenow', '100')
+        mouse_resize(page, divider, -360)
+        expect(answers).to_be_visible()
+        divider.press('Home')
+        expect(body).to_be_hidden()
+        answers.locator('[data-action=written-reference]').click()
+        expect(body).to_be_visible()
+        expect(layout).to_have_attribute('data-pane', 'split')
+
         page.set_viewport_size({'width': 390, 'height': 844})
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
         assert abs(layout_ratio(layout) - .6) < .02
