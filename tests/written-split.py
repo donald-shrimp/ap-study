@@ -36,7 +36,9 @@ def no_page_scroll(page):
 
 def touch_resize(session, separator, delta):
     rect = separator.bounding_box()
-    x, y = round(rect['x'] + rect['width'] / 2), round(rect['y'] + rect['height'] / 2)
+    # Start inside the expanded hit area but outside the narrow gutter.
+    x = round(rect['x'] + rect['width'] / 2)
+    y = round(rect['y'] + rect['height'] / 2 + 16)
     session.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
     for step in [delta // 2, delta]:
         session.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + step}]})

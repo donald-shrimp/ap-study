@@ -287,6 +287,7 @@ body:has(.written-split[data-compact])>.topbar,
 main:has(>.written-split[data-compact])>.written-case-header{display:none}
 .workspace:has(.written-split[data-compact]){position:fixed;inset-inline:0;top:var(--written-top,0px)}
 .written-layout.written-split{
+ --written-divider-size:20px;
  display:flex;flex-direction:column;align-items:stretch;gap:0;
  height:var(--written-height,60dvh);min-width:0
 }
@@ -296,11 +297,11 @@ main:has(>.written-split[data-compact])>.written-case-header{display:none}
  overscroll-behavior:contain;scroll-padding-block:8px;
 }
 .written-split[data-pane=split]>.written-body{
- flex:0 0 calc((100% - 44px) * var(--written-vertical-ratio,.6))
+ flex:0 0 calc((100% - var(--written-divider-size)) * var(--written-vertical-ratio,.6))
 }
 @media(min-width:650px){
  .written-split[data-pane=split]>.written-body{
-  flex-basis:calc((100% - 44px) * var(--written-horizontal-ratio,.6))
+  flex-basis:calc((100% - var(--written-divider-size)) * var(--written-horizontal-ratio,.6))
  }
 }
 .written-split>.panel[hidden],.written-divider[hidden]{display:none}
@@ -315,15 +316,26 @@ main:has(>.written-split[data-compact])>.written-case-header{display:none}
  height:4.5rem;min-height:0
 }
 .written-divider{
- display:grid;place-items:center;flex:0 0 44px;min-height:0;min-width:0;
+ display:grid;place-items:center;flex:0 0 var(--written-divider-size);min-height:0;min-width:0;
  touch-action:none;cursor:row-resize
 }
 .written-divider::before{
- content:"";width:36px;height:5px;border-radius:4px;background:var(--muted)
+ content:"";width:28px;height:3px;border-radius:3px;background:var(--muted)
 }
 @media(min-width:650px){
  .written-divider{cursor:col-resize}
- .written-divider::before{width:5px;height:36px}
+ .written-divider::before{width:3px;height:28px}
+}
+/* Keep a 44px touch target around the handle in the narrower gutter. */
+@media(any-pointer:coarse){
+ .written-divider{position:relative;z-index:1}
+ .written-divider::after{
+  content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:56px;height:44px
+ }
+}
+@media(any-pointer:coarse) and (min-width:650px){
+ .written-divider::after{width:44px;height:56px}
 }
 .written-split[data-resizing]{user-select:none}
 .written-divider:focus-visible,.written-split>.panel:focus-visible{
