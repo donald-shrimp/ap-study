@@ -233,8 +233,6 @@
 .workspace:has(> .content > main > .written-layout){max-width:1720px}
 .workspace>.content:has(> main > .written-layout){max-width:none}
 
-.written-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;align-items:start}
-.written-layout:not(.written-split)>.written-body{max-height:calc(100dvh - 175px);overflow:auto;position:sticky;top:24px;scrollbar-gutter:stable}
 .written-body .question-table{min-width:0;width:100%;table-layout:auto}
 .written-body .question-table th,.written-body .question-table td{overflow-wrap:anywhere;white-space:normal}
 .written-body .question-figure img{width:100%;height:auto;cursor:zoom-in}
@@ -249,22 +247,12 @@
 .written-self{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .written-originals{margin-top:16px}
 .written-case-option+.written-case-option{margin-top:24px}
-.written-mobile-tabs{display:none}
 @media(width > 1000px){
  .workspace>.content:has(> main > .written-layout){padding-top:16px;padding-inline:clamp(24px,3vw,48px)}
  .written-toolbar{margin-bottom:10px}
  .written-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:12px}
  .written-case-header>:is(.case-heading,.case-meta){margin-bottom:0}
 }
-@media(max-width:1000px){
- .written-layout:not(.written-split){grid-template-columns:minmax(0,1fr)}
- .written-layout:not(.written-split)>.written-body{position:static;max-height:none}
- .written-mobile-tabs{display:flex;gap:8px;margin:16px 0}
- .written-layout:not(.written-split)[data-pane=questions]>.written-body,
- .written-layout:not(.written-split)[data-pane=body]>.written-items{display:none}
- .written-field textarea{font-size:calc(.8rem * var(--study-text-scale,1))}
-}
-.written-mobile-tabs [aria-pressed=true]{background:light-dark(#eaf2fa,#30465f)}
 html:has(.written-split){overflow:hidden;overscroll-behavior:none}
 body:has(.written-split){position:fixed;inset:0;overflow:clip}
 .workspace:has(.written-split),main:has(>.written-split){min-height:0}
@@ -457,8 +445,7 @@ main:has(>.written-split[data-keyboard])>.written-toolbar{display:none}
 @media(max-width:1000px){
  .written-body .question-stem,.written-items>.question-stem{font-size:calc(1.05rem * var(--study-device-scale) * var(--study-text-scale))}
  .written-field textarea,.written-field input[type=text]{font-size:max(16px,calc(1rem * var(--study-text-scale)))}
- .written-choices .choice{gap:9px}.written-mobile-tabs{margin:12px 0 16px}
- .written-mobile-tabs .button{flex:1;min-width:0}
+ .written-choices .choice{gap:9px}
 }
 
 /* Rikyū kamon branding: original navy SVG artwork on a transparent canvas. */

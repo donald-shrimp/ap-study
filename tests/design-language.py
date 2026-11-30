@@ -33,7 +33,15 @@ try:
   pg.locator('.study-back-button').click();expect(pg.locator('.sidebar')).to_be_visible()
   pg.goto(BASE+'fp2/?part=jafp-practical&entry=home');pg.locator('.quick-start').wait_for();assert style(pg.locator('.hero-start .primary'))==a_start
   assert style(pg.locator('.hero-start .secondary').first)==a_secondary;assert pg.locator('.hero-start select').count()==0;screenshot(pg,'fp-home')
-  open_written_case(pg,'fp2-202605-jafp-q01');assert style(pg.locator('.study-back-button'))==a_back;assert pg.locator('.study-toolbar').evaluate('e=>e.firstElementChild.classList.contains("study-back-button")')
+  open_written_case(pg,'fp2-202605-jafp-q01')
+  back=pg.locator('.study-toolbar > .study-back-button:first-child')
+  back_style=style(back)
+  assert all(back_style[key]==a_back[key] for key in ['backgroundColor','color','borderTopColor'])
+  assert back.bounding_box()['height']==24
+  assert back.evaluate("e=>getComputedStyle(e,'::after').height")=='44px'
+  expect(pg.locator('.written-divider')).to_have_attribute('aria-orientation','horizontal')
+  expect(pg.locator('.written-body')).to_be_visible()
+  expect(pg.locator('.written-items')).to_be_visible()
   assert pg.locator('.written-item-nav').count()==0;assert pg.locator('.written-body .question-stem').evaluate('e=>getComputedStyle(e).fontSize')==a_body;assert pg.locator('.choice-text').first.evaluate('e=>getComputedStyle(e).fontSize')==a_choice
   expect(pg.locator('.written-individual-actions button:visible')).to_have_count(0)
   expect(pg.locator('.written-items .button.primary:visible')).to_have_count(1)
