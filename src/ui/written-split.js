@@ -1,16 +1,8 @@
-const modes = ['body', 'split', 'questions'];
 const wideScreen = '(min-width: 650px)';
 const paneKeys = ['bodyScroll', 'questionScroll'];
 
-export function writtenSplitControls(mode) {
- return `<div class="written-mobile-tabs written-split-modes" role="group" aria-label="問題の表示">
-  ${modes.map((value, index) => `<button class="button secondary" data-action="written-pane" data-pane="${value}" aria-pressed="${value === mode}">${['本文のみ', '分割', '解答のみ'][index]}</button>`).join('')}
- </div>`;
-}
-
 export function writtenSplitPosition(run, saved) {
  return {
-  mode: modes.includes(saved?.mode) ? saved.mode : 'split',
   itemId: run.progress.currentItemId,
   bodyScroll: validOffset(saved?.bodyScroll, run.progress.bodyScroll),
   questionScroll: saved?.itemId === run.progress.currentItemId
@@ -91,7 +83,6 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
   const horizontal = wide.matches;
   layout.dataset.axis = horizontal ? 'horizontal' : 'vertical';
   divider.setAttribute('aria-orientation', horizontal ? 'vertical' : 'horizontal');
-  if (divider.hidden) return;
   const size = Math.max(0, horizontal ? layout.clientWidth - divider.offsetWidth : layout.clientHeight - divider.offsetHeight);
   const preferred = ratios[layout.dataset.axis] ?? 0.6;
   const typingInStack = !horizontal && editor;
@@ -146,27 +137,6 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
   if (!frame) frame = requestAnimationFrame(resize);
  }
 
- function show(mode) {
-  rememberScroll();
-  position.mode = mode;
-  layout.dataset.pane = mode;
-  body.hidden = mode === 'questions';
-  answers.hidden = mode === 'body';
-  divider.hidden = mode !== 'split';
-  main.querySelectorAll('.written-split-modes button').forEach(button => {
-   button.setAttribute('aria-pressed', String(button.dataset.pane === mode));
-  });
-  resize();
-  measureDivider();
-  restoreScroll();
-  onPosition();
- }
-
- function reopenSplit() {
-  setRatio(bounds.size * 0.6, true);
-  restoreScroll();
- }
-
  function finishDrag(event, persist) {
   if (drag?.id !== event.pointerId) return;
   if (persist) setRatio(bounds.value, true);
@@ -198,10 +168,11 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
  divider.addEventListener('lostpointercapture', event => finishDrag(event, false), {signal});
  divider.addEventListener('keydown', event => {
   const [decrease, increase] = wide.matches ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+  if (!['Home', 'End', decrease, increase].includes(event.key)) return;
+  event.preventDefault();
+  if (lastEditor) resize();
   const step = body.hidden || answers.hidden ? Math.max(20, bounds.snap) : 20;
   const values = {Home: bounds.min, End: bounds.max, [decrease]: bounds.value - step, [increase]: bounds.value + step};
-  if (!Object.hasOwn(values, event.key)) return;
-  event.preventDefault();
   rememberScroll();
   setRatio(values[event.key], true);
   restoreScroll();
@@ -220,21 +191,16 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
  for (const sibling of [...main.children, ...main.parentElement.children].filter(el => el !== main && el !== layout)) {
   observer.observe(sibling);
  }
- show(position.mode);
+ resize();
+ onPosition();
  const itemNav = answers.querySelector('.written-item-nav');
  const activeItem = itemNav?.querySelector('[aria-current="step"]');
  if (activeItem) itemNav.scrollLeft = Math.max(0, activeItem.getBoundingClientRect().right - itemNav.getBoundingClientRect().right + 4);
  return {
-  show(mode) {
-   show(mode);
-   if (mode === 'split' && (body.hidden || answers.hidden)) reopenSplit();
-  },
   reveal(pane) {
-   if (layout.dataset.pane !== 'split') {
-    if (layout.dataset.pane !== pane) show(pane);
-   } else if ((pane === 'body' ? body : answers).hidden) {
-    reopenSplit();
-   }
+   if (!(pane === 'body' ? body : answers).hidden) return;
+   setRatio(bounds.size * 0.6, true);
+   restoreScroll();
   },
   capture() {
    rememberScroll();

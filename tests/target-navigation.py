@@ -59,9 +59,9 @@ with sync_playwright() as p:
  # B scrolling and its exit guard must not overwrite A's independent display cursor.
  select_target(page,'objective');page.locator('.study-entrance[data-paper-mode=all]').click();page.locator('[data-action=submit]').wait_for();aid=state(page)['currentId']
  select_target(page,'written');saved_scroll=next(a['scrollY'] for a in state(page)['attempts'] if a['id']==aid)
- page.locator('.study-entry [data-action=written-resume]').click();page.locator('[data-action=written-pane][data-pane=body]').click();page.evaluate('window.scrollTo(0,430)')
+ page.locator('.study-entry [data-action=written-resume]').click();page.locator('.written-divider').press('End');page.locator('.written-body').evaluate('el=>{el.scrollTop=430;}')
  select_target(page,'objective');assert next(a['scrollY'] for a in state(page)['attempts'] if a['id']==aid)==saved_scroll
- select_target(page,'written',resume_written=True);page.locator('[data-action=written-pane][data-pane=questions]').click();assert page.locator('textarea[data-written-key]').input_value()=='保存失敗も保持'
+ select_target(page,'written',resume_written=True);page.locator('.written-divider').press('Home');assert page.locator('textarea[data-written-key]').input_value()=='保存失敗も保持'
  # Root launch follows the latest choice; invalid explicit parts open the chooser.
  select_target(page,'written');page.goto(ROOT);page.locator('#qualification-switch[data-part-id=written]').wait_for()
  requests.clear();page.goto(ROOT+'ab730/?part=written');page.get_by_role('heading',name='資格・科目を選ぶ').wait_for();assert '利用できません' in page.locator('#notice').inner_text();assert not page.locator('.qualification-option[aria-current=true]').count();assert not any('/index.' in u for u in requests)

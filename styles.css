@@ -281,8 +281,6 @@ main:has(>.written-split) .written-case-header>:is(.case-heading,.case-meta){mar
 main:has(>.written-split) .written-case-header h1{
  margin:0;font-size:clamp(1rem,2.2vw,1.4rem);overflow-wrap:anywhere
 }
-.written-split-modes{display:flex;gap:8px;margin:0 0 6px}
-.written-split-modes .button{font-size:.875rem;min-width:0;padding-inline:8px}
 body:has(.written-split[data-compact])>.topbar,
 main:has(>.written-split[data-compact])>.written-case-header{display:none}
 .workspace:has(.written-split[data-compact]){position:fixed;inset-inline:0;top:var(--written-top,0px)}
@@ -347,7 +345,6 @@ main:has(>.written-split[data-compact])>.written-case-header{display:none}
 .written-enlarged-table :is(td,th){font-size:inherit}
 @media(max-width:1000px){
  .written-split>.panel{padding:12px}
- .written-mobile-tabs.written-split-modes{margin:0 0 6px}
 }
 
 /* Keep selected answers distinct when system colors suppress backgrounds/shadows. */

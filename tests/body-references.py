@@ -61,7 +61,6 @@ try:
   field=pg.locator('.written-field').first;field.locator('textarea').fill('保持する回答');pg.reload();pg.locator('.written-layout').wait_for();assert pg.locator('textarea').first.input_value()=='保持する回答';expect(pg.locator('.written-body figure [data-action=written-visual]')).to_have_count(2)
   for width in [320,390,1440]:
    pg.set_viewport_size({'width':width,'height':1000})
-   if width<=390:pg.locator('[data-action=written-pane][data-pane=body]').click()
    assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1');pg.screenshot(path=str(ART/f'pm8-{width}.png'))
   open_written_case(pg,'ap-r07h-pm6');pg.locator('[data-action=written-reference]').click();expect(pg.locator('.written-layout')).to_have_attribute('data-pane','split');
   assert pg.locator('#written-ref-blank-a').evaluate('e=>e.closest("figure").id')=='written-ref-figure-1'

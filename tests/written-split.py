@@ -95,6 +95,7 @@ def check_mobile(browser, url, input_protocol):
         editor = answers.locator('textarea').first
         answer_button = answers.get_by_role('button', name='まとめて答え合わせ')
         expect(split).to_have_attribute('data-pane', 'split')
+        expect(page.locator('[data-action=written-pane]')).to_have_count(0)
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
         assert body.bounding_box()['y'] < answers.bounding_box()['y']
         assert abs(layout_ratio(split) - .6) < .025
@@ -124,15 +125,6 @@ def check_mobile(browser, url, input_protocol):
         no_page_scroll(page)
 
         editor.fill('監査の手順')
-        page.get_by_role('button', name='本文のみ', exact=True).click()
-        expect(answers).to_be_hidden()
-        assert body.evaluate('el => el.scrollTop') == body_offset
-        page.get_by_role('button', name='解答のみ', exact=True).click()
-        expect(body).to_be_hidden()
-        expect(editor).to_have_value('監査の手順')
-        page.get_by_role('button', name='分割', exact=True).click()
-        assert body.evaluate('el => el.scrollTop') == body_offset
-        expect(editor).to_have_value('監査の手順')
 
         # Navigating small questions replaces answer controls while the reading pane survives.
         reading_pane = body.element_handle()
@@ -201,7 +193,8 @@ def check_mobile(browser, url, input_protocol):
         expect(answer_button).to_be_enabled()
         if input_protocol:
             page.screenshot(path=str(ART / 'keyboard-split.png'), clip={'x': 0, 'y': 65, 'width': 390, 'height': 330})
-        page.get_by_role('button', name='解答のみ', exact=True).click()
+        divider.press('Home')
+        expect(body).to_be_hidden()
         answer_button.scroll_into_view_if_needed()
         assert answer_button.bounding_box()['y'] + answer_button.bounding_box()['height'] <= 395
         expect(editor).to_have_value('監査')
@@ -212,7 +205,8 @@ def check_mobile(browser, url, input_protocol):
             visualViewport.dispatchEvent(new Event('resize'));
         }""")
         expect(split).not_to_have_attribute('data-compact', '')
-        page.get_by_role('button', name='分割', exact=True).click()
+        answers.locator('[data-action=written-reference]').click()
+        expect(body).to_be_visible()
         expect(editor).to_have_value('監査')
 
         open_written_case(page, 'ap-r07h-pm1')

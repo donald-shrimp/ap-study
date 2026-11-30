@@ -26,9 +26,9 @@ with sync_playwright() as p:
   for width in [320,390,1440]:
    page.set_viewport_size({'width':width,'height':1000})
    if width<=1000:
-    page.locator('[data-action=written-pane][data-pane=body]').click();page.locator('.written-body').wait_for(state='visible')
+    page.locator('.written-divider').press('End');page.locator('.written-body').wait_for(state='visible')
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(c['id'],width,'body')
-    page.locator('[data-action=written-pane][data-pane=questions]').click();page.locator('.written-items').wait_for(state='visible')
+    page.locator('.written-divider').press('Home');page.locator('.written-items').wait_for(state='visible')
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(c['id'],width,'questions')
   first=c['items'][0];f=first['fields'][0];key=first['id']+'--'+f['id'];page.locator(f'.written-item-nav [data-id="{first["id"]}"]').click();page.locator(f'.written-item-nav [data-id="{first["id"]}"][aria-current=step]').wait_for();field=page.locator(f'.written-field[data-written-key="{key}"]')
   open_written_field_actions(page)
