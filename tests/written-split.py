@@ -94,6 +94,8 @@ def check_mobile(browser, url, input_protocol):
         divider = page.get_by_role('separator', name='本文と解答の表示割合')
         editor = answers.locator('textarea').first
         answer_button = answers.get_by_role('button', name='まとめて答え合わせ')
+        toolbar = page.locator('.written-toolbar')
+        expect(toolbar.get_by_role('button', name='中断')).to_be_visible()
         expect(split).to_have_attribute('data-pane', 'split')
         expect(page.locator('[data-action=written-pane]')).to_have_count(0)
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
@@ -159,6 +161,7 @@ def check_mobile(browser, url, input_protocol):
         expect(divider).to_have_attribute('aria-orientation', 'vertical')
         assert body.bounding_box()['x'] < answers.bounding_box()['x']
         assert abs(layout_ratio(split) - .6) < .025
+        expect(toolbar).to_be_visible()
         if input_protocol:
             page.screenshot(path=str(ART / 'mobile-landscape.png'))
         page.set_viewport_size({'width': 390, 'height': 844})
@@ -167,6 +170,7 @@ def check_mobile(browser, url, input_protocol):
 
         editor.fill('')
         editor.focus()
+        expect(toolbar).to_be_visible()
         if input_protocol:
             session.send('Input.imeSetComposition', {'text': 'かんさ', 'selectionStart': 3, 'selectionEnd': 3})
             expect(editor).to_have_value('かんさ')
@@ -177,11 +181,14 @@ def check_mobile(browser, url, input_protocol):
             visualViewport.dispatchEvent(new Event('scroll'));
         }""")
         expect(split).to_have_attribute('data-compact', '')
+        expect(toolbar).to_be_hidden()
         expect(editor).to_be_focused()
         page.wait_for_function("""() => {
             const editor = document.activeElement.getBoundingClientRect();
             const pane = document.querySelector('.written-items').getBoundingClientRect();
+            const split = document.querySelector('.written-split').getBoundingClientRect();
             return editor.top >= pane.top && editor.bottom <= pane.bottom &&
+                split.top <= visualViewport.offsetTop + 16 &&
                 pane.bottom <= visualViewport.height + visualViewport.offsetTop;
         }""")
         if input_protocol:
@@ -195,6 +202,7 @@ def check_mobile(browser, url, input_protocol):
             page.screenshot(path=str(ART / 'keyboard-split.png'), clip={'x': 0, 'y': 65, 'width': 390, 'height': 330})
         divider.press('Home')
         expect(body).to_be_hidden()
+        expect(toolbar).to_be_hidden()
         answer_button.scroll_into_view_if_needed()
         assert answer_button.bounding_box()['y'] + answer_button.bounding_box()['height'] <= 395
         expect(editor).to_have_value('監査')
@@ -205,6 +213,8 @@ def check_mobile(browser, url, input_protocol):
             visualViewport.dispatchEvent(new Event('resize'));
         }""")
         expect(split).not_to_have_attribute('data-compact', '')
+        expect(toolbar.get_by_role('button', name='中断')).to_be_visible()
+        expect(toolbar.locator('.page-note')).to_contain_text('回答')
         answers.locator('[data-action=written-reference]').click()
         expect(body).to_be_visible()
         expect(editor).to_have_value('監査')

@@ -114,9 +114,14 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
   const unzoomed = viewport && viewport.scale <= 1.01;
   const height = unzoomed ? viewport.height : window.innerHeight;
   const top = unzoomed ? Math.max(0, viewport.offsetTop) : 0;
-  const compact = height < 500 || height < window.innerHeight - 80 || top > 0;
-  const editor = compact ? focusedEditor() : null;
+  const shrunkViewport = height < window.innerHeight - 80;
+  const focus = focusedEditor();
+  // The visible viewport stays short while the native keyboard animates out after blur.
+  const keyboard = shrunkViewport && (focus || layout.hasAttribute('data-keyboard'));
+  const compact = height < 500 || shrunkViewport || top > 0;
+  const editor = compact ? focus : null;
   layout.toggleAttribute('data-compact', compact);
+  layout.toggleAttribute('data-keyboard', Boolean(keyboard));
   layout.toggleAttribute('data-typing', Boolean(editor));
   workspace.style.setProperty('--written-top', `${top}px`);
   const available = Math.max(0, Math.floor(top + height - layout.getBoundingClientRect().top - 8));
