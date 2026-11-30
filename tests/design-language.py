@@ -71,7 +71,7 @@ try:
    assert pg.locator('.sidebar').is_hidden()
    for scale in [50,140]:
     pg.evaluate('(v)=>document.documentElement.style.setProperty("--study-text-scale",v)',str(scale/100));assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
-    assert pg.locator('.study-back-button').evaluate('e=>e.getBoundingClientRect().height')>=44
+    pause=pg.locator('.study-back-button');assert pause.evaluate('e=>e.getBoundingClientRect().height')==24;assert pause.evaluate("e=>getComputedStyle(e,'::after').height")=='44px'
   pg.evaluate('document.documentElement.style.setProperty("--study-text-scale","1")')
   open_written_case(pg,'ap-r07a-pm1',mode='exam')
   expect(pg.locator('.sidebar')).to_be_hidden()

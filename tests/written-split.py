@@ -97,8 +97,9 @@ def check_mobile(browser, url, input_protocol):
         toolbar = page.locator('.written-toolbar')
         pause = toolbar.get_by_role('button', name='中断')
         expect(pause).to_be_visible()
-        assert pause.bounding_box()['height'] >= 44
-        assert pause.evaluate("el => getComputedStyle(el, '::before').height") == '24px'
+        assert toolbar.bounding_box()['height'] == 24
+        assert pause.bounding_box()['height'] == 24
+        assert pause.evaluate("el => getComputedStyle(el, '::after').height") == '44px'
         expect(split).to_have_attribute('data-pane', 'split')
         expect(page.locator('[data-action=written-pane]')).to_have_count(0)
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
@@ -251,9 +252,9 @@ def check_mobile(browser, url, input_protocol):
         expect(editor).to_have_value('検証用の解答')
         no_page_scroll(page)
 
-        # Tap inside the button, just above the 24px painted surface.
+        # Tap below the compact row, where the invisible hit area overlaps the screen.
         bounds = pause.bounding_box()
-        page.touchscreen.tap(bounds['x'] + bounds['width'] / 2, bounds['y'] + 3)
+        page.touchscreen.tap(bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] + 10)
         resume = page.locator('.study-entry [data-action=written-resume]').first
         expect(resume).to_be_visible()
         resume.click()
