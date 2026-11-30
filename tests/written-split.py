@@ -69,11 +69,17 @@ def programmatic_scroll(pane, offset):
 
 
 def tap_visual(control):
-    # Locator.tap can scroll the pane to hit the control. Record the position at the click.
-    control.evaluate("""el => el.addEventListener('click', () => {
-        el.dataset.scrollAtTap = String(el.closest('.written-body').scrollTop);
-    }, {once: true})""")
-    control.tap()
+    # The figure can be taller than the pane. Put its top edge in view before tapping.
+    control.evaluate("""async el => {
+        const pane = el.closest('.written-body');
+        pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        el.addEventListener('click', () => {
+            el.dataset.scrollAtTap = String(pane.scrollTop);
+        }, {once: true});
+    }""")
+    control.tap(position={'x': 16, 'y': 16})
+    expect(control.page.locator('#image-dialog')).to_be_visible()
     return float(control.get_attribute('data-scroll-at-tap'))
 
 
@@ -154,11 +160,13 @@ def check_mobile(browser, url, input_protocol):
         expect(figure).to_be_focused()
         expect(body).to_have_js_property('scrollTop', figure_offset)
 
+        # Check the reload cursor in the text above the lazily loaded figures.
+        assert programmatic_scroll(body, body_offset) == body_offset
         page.reload()
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
         expect(editor).to_have_value('監査の手順')
         assert abs(layout_ratio(split) - ratio) < .025
-        expect(body).to_have_js_property('scrollTop', figure_offset)
+        expect(body).to_have_js_property('scrollTop', body_offset)
 
         page.set_viewport_size({'width': 844, 'height': 390})
         expect(divider).to_have_attribute('aria-orientation', 'vertical')
