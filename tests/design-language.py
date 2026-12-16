@@ -86,7 +86,14 @@ try:
   expect(pg.locator('.case-prompt')).to_have_count(0)
   open_written_case(pg,'fp2-202605-jafp-q02')
   expect(pg.locator('.case-prompt')).to_contain_text('最も不適切')
-  open_written_case(pg,'fp2-202605-jafp-q01');assert style(pg.locator('.study-back-button'))==a_back;assert pg.locator('.study-toolbar').evaluate('e=>e.firstElementChild.classList.contains("study-back-button")')
+  open_written_case(pg,'fp2-202605-jafp-q01')
+  pause=pg.locator('.study-back-button')
+  assert style(pause)['backgroundColor']==a_back['backgroundColor']
+  assert pause.evaluate("e=>getComputedStyle(e,'::after').height")=='44px'
+  expect(pg.locator('.written-divider')).to_be_visible()
+  expect(pg.locator('.written-body')).to_be_visible()
+  expect(pg.locator('.written-items')).to_be_visible()
+  assert pg.locator('.study-toolbar').evaluate('e=>e.firstElementChild.classList.contains("study-back-button")')
   expect(pg.locator('.case-prompt')).to_have_count(0)
   expect(pg.locator('.written-field h3')).to_have_count(4)
   assert pg.locator('.written-item-nav').count()==0;assert pg.locator('.written-body .question-stem').evaluate('e=>getComputedStyle(e).fontSize')==a_body;assert pg.locator('.choice-text').first.evaluate('e=>getComputedStyle(e).fontSize')==a_choice

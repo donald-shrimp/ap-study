@@ -76,7 +76,8 @@ try:
     decoded.update(f['image'] for f in c['bodyFigures'])
    for width,scale in [(320,100),(390,100),(1440,100),(390,200)]:
     pg.set_viewport_size({'width':width,'height':1000});pg.evaluate('(s)=>document.documentElement.style.setProperty("--study-text-scale",String(s/100))',scale)
-    if width<1000:pg.locator('[data-action=written-pane][data-pane=body]').click()
+    pg.locator('.written-divider').wait_for(state='visible' if width<=1000 else 'hidden')
+    assert pg.locator('.written-body').is_visible() and pg.locator('.written-items').is_visible()
     assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(n,width,scale)
     if width==390 and scale==100 and n in [5,8,9,13,14,18,23,24,29,33,37,40]:pg.screenshot(path=str(ART/f'practical-q{n:02}-390.png'))
    pg.evaluate('document.documentElement.style.removeProperty("--study-text-scale")');pg.set_viewport_size({'width':1440,'height':1000})

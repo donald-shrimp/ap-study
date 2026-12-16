@@ -109,6 +109,8 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
  }
 
  function resize() {
+  // A pending viewport callback can outlive the mobile layout.
+  if (signal.aborted) return;
   frame = 0;
   // Safari can pan the visual viewport while Chrome typically only shrinks it.
   const unzoomed = viewport && viewport.scale <= 1.01;
@@ -218,6 +220,8 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
    cancelAnimationFrame(frame);
    clearTimeout(saveTimer);
    workspace.style.removeProperty('--written-top');
+   for (const key of ['compact', 'keyboard', 'typing', 'resizing', 'axis']) delete layout.dataset[key];
+   layout.style.removeProperty('--written-height');
   }
  };
 }

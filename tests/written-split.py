@@ -1,4 +1,4 @@
-"""AP written split layout, pointer input, draft retention and visual viewport handling."""
+"""AP and FP written split layout, pointer input, draft retention and visual viewport handling."""
 import functools
 import os
 import shutil
@@ -320,6 +320,77 @@ def check_desktop(browser, url):
         assert not errors, errors
 
 
+def check_fp_mobile(browser, url):
+    with browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True) as context:
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(url + 'fp2/?part=jafp-practical&entry=home')
+        page.locator('.quick-start').wait_for()
+        open_written_case(page, 'fp2-202605-jafp-q06')
+        split = page.locator('.written-split')
+        body = page.locator('.written-body')
+        answers = page.locator('.written-items')
+        divider = page.get_by_role('separator', name='本文と解答の表示割合')
+        editor = answers.locator('.numeric-answer input').first
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        expect(page.locator('[data-action=written-pane]')).to_have_count(0)
+        assert body.bounding_box()['y'] < answers.bounding_box()['y']
+        assert abs(layout_ratio(split) - .6) < .025
+        no_page_scroll(page)
+        touch_resize(context.new_cdp_session(page), divider, -95)
+        ratio = layout_ratio(split)
+        assert .4 < ratio < .5
+        figure = body.get_by_role('button', name='図を拡大する').first
+        figure.locator('img').evaluate("img => {img.loading = 'eager'; return img.decode();}")
+        offset = open_visual(figure)
+        page.locator('#image-dialog').get_by_role('button', name='閉じる').click()
+        expect(body).to_have_js_property('scrollTop', offset)
+        page.screenshot(path=str(ART / 'fp-resized.png'))
+        editor.fill('12345')
+        page.reload()
+        expect(editor).to_have_value('12345')
+        assert abs(layout_ratio(split) - ratio) < .025
+
+        page.set_viewport_size({'width': 320, 'height': 700})
+        editor.focus()
+        page.evaluate("""() => {
+            Object.defineProperty(visualViewport, 'height', {value: 330, configurable: true});
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        expect(split).to_have_attribute('data-keyboard', '')
+        assert editor.evaluate('el => el.getBoundingClientRect().bottom <= visualViewport.height')
+        page.evaluate("""() => {
+            delete visualViewport.height;
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        expect(split).not_to_have_attribute('data-keyboard', '')
+        no_page_scroll(page)
+        page.set_viewport_size({'width': 844, 'height': 390})
+        expect(divider).to_have_attribute('aria-orientation', 'vertical')
+        assert abs(layout_ratio(split) - .6) < .025
+        divider.press('Home')
+        expect(body).to_be_hidden()
+
+        # Leaving the mobile layout must also undo a collapsed pane.
+        page.set_viewport_size({'width': 1440, 'height': 960})
+        expect(page.locator('.written-divider')).to_be_hidden()
+        expect(body).to_be_visible()
+        expect(editor).to_have_value('12345')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        expect(divider).to_have_attribute('aria-orientation', 'horizontal')
+        assert abs(layout_ratio(split) - ratio) < .025
+        expect(editor).to_have_value('12345')
+        no_page_scroll(page)
+
+        page.goto(url + 'ap/?part=written&entry=home')
+        page.locator('.quick-start').wait_for()
+        open_written_case(page, 'ap-r07h-pm1')
+        expect(divider).to_be_visible()
+        assert abs(layout_ratio(split) - .6) < .025
+        assert not errors, errors
+
+
 server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 url = os.environ.get('HITOMON_TEST_URL', f'http://127.0.0.1:{server.server_port}/')
@@ -328,9 +399,10 @@ try:
         with playwright.chromium.launch(executable_path=shutil.which('chromium')) as browser:
             check_desktop(browser, url)
             check_mobile(browser, url, input_protocol=True)
+            check_fp_mobile(browser, url)
         if os.environ.get('HITOMON_SPLIT_WEBKIT') == '1':
             with playwright.webkit.launch() as browser:
                 check_mobile(browser, url, input_protocol=False)
 finally:
     server.shutdown()
-print(f'PASS AP written split. Screenshots: {ART}')
+print(f'PASS AP and FP written split. Screenshots: {ART}')

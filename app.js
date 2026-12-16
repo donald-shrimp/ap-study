@@ -1,2 +1,2 @@
 // Shared entry point for the study application.
-import './src/app.js?v=20261216-study-navigation';
+import './src/app.js?v=20261217-fp-split';

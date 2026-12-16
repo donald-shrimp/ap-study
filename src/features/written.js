@@ -65,10 +65,17 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const emptyReflection=()=>({scroll:0,open:[]});
  let reflectionReturnRunId=null,reflection=emptyReflection(),explanation=null,reflectionLoading=false,reflectionFailed=false;
  let individualActionsKey=null;
- // AP written study keeps its reading view in the device-local checkpoint.
- const usesSplit=qualification.id==='ap';
- let splitController,splitPositions={};
- const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`;
+ // FP replaces the narrow-screen tabs, retaining the existing desktop layout.
+ const fpMobile=qualification.id==='fp2'?matchMedia('(max-width:1000px)'):null;
+ const usesSplit=qualification.id==='ap'||Boolean(fpMobile);
+ let splitController,layoutEvents,splitPositions={};
+ const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`+(fpMobile?':fp2':'');
+ function detachLayout(){
+  layoutEvents?.abort();
+  splitController?.capture();
+  splitController?.destroy();
+  splitController=null;
+ }
  function splitPosition(run){
   const saved=splitPositions[run.id];
   if(!saved||saved.itemId!==run.progress.currentItemId)splitPositions[run.id]=writtenSplitPosition(run,saved);
@@ -96,7 +103,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const checkpointKey=(identity,examPartId=partId())=>`hitomon-v2:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
  let cpKey;
  function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions:usesSplit?splitPositions:undefined,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
- async function bind({loadMaterial=true}={}){splitController?.capture();splitController?.destroy();splitController=null;const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
+ async function bind({loadMaterial=true}={}){detachLayout();const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
   feedbackCases=feedback;
   originalCases=new Map(materials.filter(c=>c.examPartId===partId()).map(c=>[c.id,c]));
   cases=[...originalCases.values()].map(c=>withAnswerSets(c,revisions[c.id]));await refreshAvailability();activeIdentity=identity;cpKey=checkpointKey(identity);let cp;try{cp=JSON.parse(localStorage.getItem(cpKey));}catch{}
@@ -542,9 +549,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   draftDOM=true;edit(r=>{if(r.responses[key]?.value!==value)setCaseResponse(r,key,value);},{render:false});return true;
  }
  function renderInto(main){
-  splitController?.capture();
-  splitController?.destroy();
-  splitController=null;
+  detachLayout();
   const next=html(),previous=usesSplit?main.querySelector('.written-split'):null;
   if(previous&&previous.dataset.run===currentId&&previous.dataset.online===String(getOnline())&&view==='study'){
    // Keep decoded figures, expanded sources and the reading pane's scroll geometry.
@@ -563,22 +568,42 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   toggle?.addEventListener('toggle',()=>{
    if(toggle.isConnected)individualActionsKey=toggle.open?toggle.dataset.item:null;
   });
-  const layout=document.querySelector('.written-split');
-  if(layout){
-   window.scrollTo(0,0);
-   splitController=mountWrittenSplit(layout,splitPosition(run),splitKey,checkpoint);
-   return;
-  }
-  const key=matchMedia('(max-width:1000px)').matches&&run.progress.pane==='body'?'bodyScroll':'questionScroll';
-  window.scrollTo(0,run.progress[key]);
-  const panel=document.querySelector('.written-body');
-  if(panel){
+  const layout=document.querySelector('.written-layout');
+  if(!layout)return;
+  layoutEvents=new AbortController();
+  const {signal}=layoutEvents;
+  const panel=layout.querySelector('.written-body');
+  // Switch in place so a resize keeps the active input, draft and loaded figures.
+  function applyLayout(){
+   if(!layout.isConnected)return;
+   const split=usesSplit&&(!fpMobile||fpMobile.matches);
+   if(fpMobile){
+    layout.classList.toggle('written-split',split);
+    layout.querySelector('.written-divider').hidden=!split;
+   }
+   if(split){
+    window.scrollTo(0,0);
+    splitController=mountWrittenSplit(layout,splitPosition(run),splitKey,checkpoint);
+    return;
+   }
+   if(splitController){
+    splitController.capture();
+    splitController.destroy();
+    splitController=null;
+    panel.hidden=false;
+    layout.querySelector('.written-items').hidden=false;
+   }
+   const key=!fpMobile&&matchMedia('(max-width:1000px)').matches&&run.progress.pane==='body'?'bodyScroll':'questionScroll';
+   window.scrollTo(0,run.progress[key]);
    panel.scrollTop=run.progress.bodyScroll;
-   panel.addEventListener('scroll',()=>{
-    const offset=panel.scrollTop;
-    edit(r=>{r.progress.bodyScroll=offset;},{render:false,remember:false});
-   },{passive:true});
   }
+  applyLayout();
+  fpMobile?.addEventListener('change',applyLayout,{signal});
+  if(!usesSplit||fpMobile)panel.addEventListener('scroll',()=>{
+   if(splitController)return;
+   const offset=panel.scrollTop;
+   edit(r=>{r.progress.bodyScroll=offset;},{render:false,remember:false});
+  },{passive:true,signal});
  }
  function backupContexts(){const all={};if(activeIdentity)for(const p of qualification.examParts.filter(p=>p.unit==='cases')){try{Object.assign(all,JSON.parse(localStorage.getItem(checkpointKey(activeIdentity,p.id)))?.contexts||{});}catch{}}Object.assign(all,contexts);return Object.fromEntries(Object.entries(all).filter(([id,s])=>allRuns().some(r=>r.id===id&&r.examPartId===s?.examPartId)&&validCaseScope(s,qualification,catalog())));}
  function backup(){return {format:'hitomon-case-backup',version:2,qualificationId:qualification.id,runs:allRuns().map(r=>pendingDrafts.get(r.id)||r),studyContexts:structuredClone(backupContexts()),activeRunId:currentId};}
