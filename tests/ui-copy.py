@@ -60,7 +60,9 @@ with sync_playwright() as p:
     assert '全ヒントを表示済み' not in page.locator('#main').inner_text()
     assert '解答後のヒント閲覧は' not in page.locator('#main').inner_text()
     assert '別の日の自力正解' not in page.locator('#main').inner_text()
-    assert page.locator('.review-date').is_visible()
+    assert page.locator('.result-record p').is_hidden()
+    page.locator('.result-record summary').click()
+    assert '次の復習' in page.locator('.result-record').inner_text()
     page.locator('[data-action=ask-ai]').click();assert '少し待って' not in page.locator('#ai-handoff-dialog').inner_text()
     page.locator('#ai-handoff-close').click()
     page.locator('[data-action=end]').click();before=state(page)
@@ -70,7 +72,7 @@ with sync_playwright() as p:
     assert json.loads(Path(download.value.path()).read_text())['events']==[]
     card=json.loads((ROOT/'content/ap/flashcards.json').read_text())['cards'][0]
     event={'id':str(uuid.uuid4()),'cardId':card['id'],'cardVersion':card['version'],'outcome':'again','at':'2026-10-13T00:00:00.000Z'}
-    payload={'format':'hitomon-card-record','version':1,'qualificationId':'ap','events':[event]}
+    payload={'format':'hitomon-card-record','version':2,'qualificationId':'ap','events':[event]}
     page.locator('#import-cards').set_input_files({'name':'cards.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
     page.wait_for_function('document.getElementById("settings-status").textContent.includes("取り込みました")')
     with page.expect_download() as download:page.locator('[data-action=card-export]').click()
@@ -81,7 +83,8 @@ with sync_playwright() as p:
     assert json.loads(Path(download.value.path()).read_text())['events']==[]
     assert state(page)['attempts']==before['attempts']
     with page.expect_download() as download:page.locator('#export-state').click()
-    backup=json.loads(Path(download.value.path()).read_text());assert backup['attempts']==before['attempts']
+    backup=json.loads(Path(download.value.path()).read_text());restored=page.evaluate("async backup=>(await import('/src/v2/records.js')).decodeState(backup)",backup)
+    assert restored['attempts']==before['attempts']
     assert page.locator('[data-action=export-diagnostics], #import-diagnostics').count()==0
     legacy={'format':'hitomon-diagnostics','version':2,'qualificationId':'ap','runs':[]}
     page.once('dialog',lambda d:d.accept())
@@ -97,13 +100,13 @@ with sync_playwright() as p:
     page.evaluate('''async()=>{
       const {createPlanningViews}=await import('/src/ui/planning.js'),{blankPlan}=await import('/src/domain/planning.js');
       const q={id:'fixture',name:'検証資格',examParts:[{id:'a',label:'科目A',practiceAvailable:true}],topics:[{id:'db',name:'DB'}]};
-      const plan=blankPlan(q);plan.examDates=[{examPartId:'a',date:'2027-01-01'}];plan.phases=[{id:'first',name:'基礎',start:'2026-12-01',end:'2026-12-31',examPartIds:['a'],focusTopicIds:['db'],targets:{completedAttempts:20}}];
-      const remote=structuredClone(plan);remote.phases[0].targets.completedAttempts=30;
+      const plan=blankPlan(q);plan.examDates=[{examPartId:'a',date:'2027-01-01'}];plan.phases=[{id:'first',name:'基礎',start:'2026-12-01',end:'2026-12-31',examPartIds:['a'],focusTopicIds:['db'],goals:[{examPartId:'a',unit:'questionAttempts',target:20}]}];
+      const remote=structuredClone(plan);remote.phases[0].goals[0].target=30;
       const views=createPlanningViews({qualification:q,documents:[{id:'planning',kind:'planning',payload:plan,localRevision:1,conflict:{payload:remote}}],attempts:[]});
       const el=document.createElement('section');el.id='conflict-fixture';el.innerHTML=views.conflictsHTML();document.body.append(el);
     }''')
     text=page.locator('#conflict-fixture').inner_text()
-    assert '科目A：2027-01-01' in text and '目標20回' in text and '目標30回' in text
+    assert '科目A：2027-01-01' in text and '目標科目A 20問' in text and '目標科目A 30問' in text
     assert 'completedAttempts' not in text and 'examPartId' not in text
     page.locator('#conflict-fixture').evaluate('(el)=>el.remove()')
     nav(page,'home')

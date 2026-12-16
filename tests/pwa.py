@@ -1,4 +1,4 @@
-from browser_storage import nav as action_nav, open_plan_editor, open_plan_ai
+from browser_storage import reset_filters, nav as action_nav, open_plan_editor, open_plan_ai
 """Exercise installation metadata, offline study, and a service-worker update.
 
 A local server simulates a new release without touching repository files.
@@ -51,7 +51,7 @@ with sync_playwright() as p:
   return stored_state(page)
  def nav(view):action_nav(page,view)
  def choose_q(id):
-  nav('materials');page.locator('[data-action=reset-filters]').click();q=by_id[id]
+  nav('materials');reset_filters(page);q=by_id[id]
   page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season']);page.locator('[name=query]').fill(q['title'])
  def open_q(id):
   choose_q(id);page.locator(f'[data-action=start][data-id="{id}"]').click();page.wait_for_function('document.querySelector("#main").getAttribute("aria-busy")!=="true"')

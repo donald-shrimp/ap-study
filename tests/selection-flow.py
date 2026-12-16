@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
-from browser_storage import state, write_state, nav, open_plan_ai, open_answer_history
+from browser_storage import reset_filters, state, write_state, nav, open_plan_ai, open_answer_history
 
 ROOT=Path(__file__).resolve().parents[1]
 URL=os.getenv('AP_STUDY_URL','http://127.0.0.1:4173/ap/')
@@ -19,7 +19,7 @@ def start(pg,mode='all'):
 def answer(pg,correct=True):
     a=current(pg);n=a['questionSnapshot']['answer'];pg.get_by_role('radio').nth(n if correct else (n+1)%4).check();pg.get_by_role('button',name='回答する',exact=True).click();pg.locator('#result-heading').wait_for()
 def search(pg,id):
-    nav(pg,'materials');pg.locator('[data-action=reset-filters]').click();q=next(q for q in corpus if q['id']==id)
+    nav(pg,'materials');reset_filters(pg);q=next(q for q in corpus if q['id']==id)
     pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{id}"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for()
 cases=[]
 with sync_playwright() as p:
@@ -35,7 +35,7 @@ with sync_playwright() as p:
     plan=json.loads((ROOT/'schemas/study-plan.example.json').read_text());plan['examDates']=[];plan['phases']=[{'id':'focus','name':'DBとNW','start':date(0),'end':date(7),'examPartIds':['objective'],'goals':[{'examPartId':'objective','unit':'questionAttempts','target':20}],'focusTopicIds':['database','network']}]
     open_plan_ai(pg);pg.locator('#plan-json').fill(json.dumps(plan));pg.get_by_role('button',name='検証してプレビュー',exact=True).click();pg.get_by_role('button',name='この内容で登録',exact=True).click();pg.get_by_text('受験日と計画を登録しました。',exact=True).wait_for();nav(pg,'home')
     a=start(pg,'paperless');assert state(pg)['session']['topicId'] is None and not state(pg)['session']['topicIds'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionId']!=a['questionId'];assert state(pg)['session']['topicId'] is None
-    pg.get_by_role('button',name='中断',exact=True).click();pg.locator('.plan-next [data-action=plan-start]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];assert state(pg)['session']['topicIds']==['database','network'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];pg.get_by_role('button',name='中断',exact=True).click()
+    pg.get_by_role('button',name='中断',exact=True).click();pg.locator('.compact-plan [data-action=plan-start]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];assert state(pg)['session']['topicIds']==['database','network'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];pg.get_by_role('button',name='中断',exact=True).click()
     for width in [320,390]:
         pg.set_viewport_size({'width':width,'height':844});assert pg.locator('.home-core').bounding_box()['y']+pg.locator('.home-core').bounding_box()['height']<844;assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth')
     pg.screenshot(path=str(ART/'home.png'),full_page=False);done(ctx,'F01 explicit plan scope / broad home / mobile home')
@@ -46,11 +46,15 @@ with sync_playwright() as p:
     ctx,pg=fresh();a=start(pg,'paperless');pg.get_by_role('radio').first.check();pg.get_by_role('button',name='ヒントを1つ見る',exact=True).click();state(pg)
     pg.evaluate('''()=>{const original=IDBObjectStore.prototype.put;window.__selectionOriginalPut=original;IDBObjectStore.prototype.put=function(...args){if(this.name==='outbox')throw new DOMException('injected full','QuotaExceededError');return original.apply(this,args);};}''')
     pg.locator('.study-options > summary').click();pg.locator('[data-action=postpone]').click();pg.wait_for_function('document.getElementById("save-state").textContent==="保存できていません"');assert pg.locator('#notice').is_visible();assert pg.get_by_role('radio').first.is_checked() and pg.locator('.hint-box').count()==1
+    pg.get_by_role('button',name='中断',exact=True).click()
+    pg.locator('#main[aria-busy=false] .question-panel').wait_for()
+    assert pg.locator('#notice').is_visible()
+    assert pg.get_by_role('radio').first.is_checked() and pg.locator('.hint-box').count()==1
     pg.evaluate('()=>{IDBObjectStore.prototype.put=window.__selectionOriginalPut;}');pg.get_by_role('button',name='回答する',exact=True).click();pg.locator('#result-heading').wait_for();assert current(pg)['id']==a['id'];assert not current(pg).get('deferred');done(ctx,'F02 failed-save rollback / same visible question retained')
     # History resume uses the saved scope, not the last entrance.
     ctx,pg=fresh();a=start(pg,'paperless');pg.get_by_role('button',name='ヒントを1つ見る',exact=True).click();pg.get_by_role('radio').first.check();pg.get_by_role('button',name='中断',exact=True).click();b=start(pg,'desk');assert b['questionId']!=a['questionId'];pg.get_by_role('button',name='中断',exact=True).click();nav(pg,'history');open_answer_history(pg);pg.locator(f'[data-action=resume][data-id="{a["id"]}"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['id']==a['id'] and current(pg)['entryMode']=='paperless' and current(pg)['hintCount']==1 and current(pg)['selected']==0;assert state(pg)['session']['paperMode']=='paperless';done(ctx,'F03 history resume / unchanged entrance and work')
     # Explicit search bypasses automatic eligibility without changing the home preference.
-    ctx,pg=fresh();start(pg,'paperless');pg.get_by_role('button',name='中断',exact=True).click();search(pg,'r07h-q18');assert current(pg)['questionId']=='r07h-q18' and state(pg)['session']['intent']=='direct';assert state(pg)['settings']['paperMode']=='paperless';answer(pg);pg.get_by_role('button',name='元の画面に戻る',exact=True).click();assert state(pg)['view']=='materials';nav(pg,'home');assert entry(pg,'paperless').get_attribute('data-last-entry')=='true';done(ctx,'F04 explicit calculation / return / unchanged home preference')
+    ctx,pg=fresh();start(pg,'paperless');pg.get_by_role('button',name='中断',exact=True).click();search(pg,'r07h-q18');assert current(pg)['questionId']=='r07h-q18' and state(pg)['session']['intent']=='direct';assert state(pg)['settings']['paperMode']=='paperless';answer(pg);pg.get_by_role('button',name='検索結果に戻る',exact=True).click();assert state(pg)['view']=='materials';nav(pg,'home');assert entry(pg,'paperless').get_attribute('data-last-entry')=='true';done(ctx,'F04 explicit calculation / return / unchanged home preference')
     # A real card retains its flipped state when returning from its referenced problem.
     ctx,pg=fresh();start(pg,'paperless');pg.get_by_role('button',name='中断',exact=True).click();pg.locator('[data-action=cards-open]').click();pg.locator('.flashcard').wait_for()
     pg.evaluate('''async()=>{const root=new URL('.',document.baseURI),{createLocalStore}=await import(new URL('src/storage/local.js',root)),study=createLocalStore({qualificationId:'ap',rootPath:root.pathname}),identity=await study.identity();await study.close();const {createCardStore}=await import(new URL('src/storage/cards.js',root)),cards=createCardStore({rootPath:root.pathname,owner:identity.owner,qualificationId:'ap'});try{await cards.write({cardId:'da-conversion',cardVersion:1,flipped:true,seen:[],recent:[],topicId:'hardware'});}finally{await cards.close();}}''')
@@ -58,8 +62,8 @@ with sync_playwright() as p:
     # A review queue finishes instead of switching to a new problem.
     ctx,pg=fresh()
     for qid in ['r07h-q8','r07h-q18']:
-        search(pg,qid);answer(pg,False);pg.get_by_role('button',name='ホーム',exact=True).click()
-    nav(pg,'review');pg.locator('[data-action=review-start][data-id="r07h-q8"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['intent']=='review';answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId']=='r07h-q18';answer(pg);assert pg.get_by_role('button',name='復習はここまで',exact=True).is_disabled();done(ctx,'F05 review-only continuation / stop')
+        search(pg,qid);answer(pg,False);pg.get_by_role('button',name='検索結果に戻る',exact=True).click()
+    nav(pg,'review');pg.locator('[data-action=review-start][data-id="r07h-q8"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['intent']=='review';answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId']=='r07h-q18';answer(pg);assert pg.get_by_role('button',name='解き直しに戻る',exact=True).is_visible() and pg.locator('.finish-actions [data-action=next]').count()==0;done(ctx,'F05 review-only continuation / stop')
     # Real valid synthetic completed records establish the due-order regression.
     ctx,pg=fresh();start(pg);pg.get_by_role('button',name='中断',exact=True).click();s=state(pg)
     fixture=pg.evaluate('''async()=>{const root=new URL('.',document.baseURI),{loadCatalog}=await import(new URL('src/content/catalog.js',root)),content=await loadCatalog('ap'),{createAttempt,selectAnswer,finalizeAttempt}=await import(new URL('src/domain/study.js',root)),attempts=[];for(const [i,id] of ['r07h-q1','r07h-q2','r07h-q3'].entries()){await content.ensure(id);const q=content.questions.find(q=>q.id===id),at=new Date(Date.now()-(i+1)*10*86400000).toISOString(),a=createAttempt(q,{at});selectAnswer(a,(q.answer+1)%4);finalizeAttempt(a,'incorrect',at);attempts.push(a);}return attempts;}''')
@@ -75,7 +79,7 @@ with sync_playwright() as p:
     fresh_field=pg.evaluate('''async topicId=>{const root=new URL('.',document.baseURI),{loadCatalog}=await import(new URL('src/content/catalog.js',root)),content=await loadCatalog('ap'),{createAttempt,selectAnswer,finalizeAttempt}=await import(new URL('src/domain/study.js',root)),rows=[];for(const id of content.questions.filter(q=>q.topicId===topicId&&q.id!=='r06h-q36').slice(0,2).map(q=>q.id)){await content.ensure(id);const q=content.questions.find(q=>q.id===id),at=new Date(Date.now()-86400000).toISOString(),a=createAttempt(q,{at});selectAnswer(a,q.answer);finalizeAttempt(a,'correct',at);rows.push(a);}return rows;}''',previous['questionSnapshot']['topicId'])
     seed['attempts'].extend(fresh_field);write_state(pg,seed);pg.reload();nav(pg,'topics');button=pg.locator('[data-action=field-practice][data-topic="セキュリティ"]');topic=button.get_attribute('data-topic');button.click();pg.get_by_role('button',name='回答する',exact=True).wait_for();answer(pg);related=pg.locator('#result details').filter(has=pg.locator('[data-action=start]')).first
     if related.count():
-        related.locator('summary').click();related.locator('[data-action=start]').first.click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['intent']=='direct';linked=current(pg)['id'];pg.get_by_role('button',name='中断',exact=True).click();pg.reload();entry(pg,'all').wait_for();nav(pg,'history');open_answer_history(pg);pg.locator(f'[data-action=resume][data-id="{linked}"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();pg.get_by_role('button',name='元の学習に戻る',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['topic']==topic and current(pg)['questionSnapshot']['topic']==topic
+        related.locator('summary').click();related.locator('[data-action=start]').first.click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['intent']=='direct';linked=current(pg)['id'];pg.get_by_role('button',name='中断',exact=True).click();entry(pg,'all').wait_for();pg.reload();entry(pg,'all').wait_for();nav(pg,'history');open_answer_history(pg);pg.locator(f'[data-action=resume][data-id="{linked}"]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();pg.get_by_role('button',name='元の学習に戻る',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert state(pg)['session']['topic']==topic and current(pg)['questionSnapshot']['topic']==topic
     else:raise AssertionError('Fixture requires a related original question')
     done(ctx,'F04 related question / original explicit field retained')
     # Synthetic remote ingestion exercises device fallback and conflict-safe continuation.

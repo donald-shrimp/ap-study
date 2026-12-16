@@ -2,10 +2,12 @@
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_storage import state, nav, wait_for_async
+from browser_storage import state, nav, wait_for_async, assessment_action
 
+ARTIFACTS=Path(tempfile.mkdtemp(prefix='hitomon-diagnostic-ap-'))
 URL = os.environ.get('HITOMON_TEST_URL', 'http://127.0.0.1:4173/')
 READ = '''async()=>{
  const root=new URL('.',document.baseURI);
@@ -53,24 +55,32 @@ with sync_playwright() as p:
             expected=target.locator('img').get_attribute('src');target.locator('img').click();assert page.locator('#image-dialog').is_visible();assert page.locator('#image-scroll img').get_attribute('src')==expected;page.keyboard.press('Escape');assert not page.locator('#image-dialog').is_visible();target.focus();page.keyboard.press('Space');assert page.locator('#image-dialog').is_visible();page.keyboard.press('Escape');zoomed.add(zoom_kind)
         assert page.get_by_role('button',name='問題を拡大',exact=True).count()==0
         if s['kind']=='derived' and q.get('image'):
-            artifact=Path('/workspace/scratch/diagnostic-source-wording-all');artifact.mkdir(exist_ok=True)
+            artifact=ARTIFACTS/'figures';artifact.mkdir(exist_ok=True)
             page.locator('.diagnostic-question').screenshot(path=str(artifact/f'{"public" if URL.startswith("https:") else "local"}-{q["topicId"]}.png'))
         assert page.locator('.hint-section,.result,.correct-choice,.reason-list').count()==0
         assert page.get_by_role('button',name='ヒント',exact=False).count()==0
         answer=q['correctChoiceId'] if s['kind']=='original' else next(c['id'] for c in q['choices'] if c['id']!=q['correctChoiceId'])
         page.locator(f'[name=diagnostic-answer][value="{answer}"]').check()
         if i==2:
-            page.get_by_role('button',name='中断',exact=True).click()
+            assessment_action(page,'pause-diagnostic')
+            page.locator('[data-action=resume-diagnostic]').first.wait_for()
+            state(page)
             wait_for_async(page, '''async()=>{
              const root=new URL('.',document.baseURI);const {createLocalStore}=await import(new URL('src/storage/local.js',root));const study=createLocalStore({qualificationId:'ap',rootPath:root.pathname});
              try{const identity=await study.identity(),{createWorkspaceStore}=await import(new URL('src/storage/workspace.js',root));const w=createWorkspaceStore({...identity,rootPath:root.pathname,validate:(k,p)=>p});try{const r=(await w.read()).find(r=>r.kind==='diagnostic');return r?.payload.currentIndex===2&&r.payload.currentChoiceId!==null;}finally{await w.close();}}finally{await study.close();}
             }''')
             page.evaluate('async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener("controllerchange",r,{once:true}));}')
-            # Wait for actual original images, not merely a truthy async Promise.
-            images=[path for slot in slots for path in [*slot['attempt']['questionSnapshot'].get('sourceImages',[]),slot['attempt']['questionSnapshot'].get('image'),*(c.get('image') for c in slot['attempt']['questionSnapshot']['choices'])] if path]
+            # Check all assets needed offline. Transcribed originals are optional online references.
+            images=[]
+            for slot in slots:
+                question=slot['attempt']['questionSnapshot']
+                if not question.get('stem'):images.extend(question.get('sourceImages',[]))
+                if question.get('image'):images.append(question['image'])
+                if question.get('choicePresentation')!='codes':
+                    images.extend(c['image'] for c in question['choices'] if c.get('image'))
             assert page.evaluate('async paths=>{const cache=await caches.open(`hitomon-${new URL(".",document.baseURI).pathname}images`);return (await Promise.all(paths.map(p=>cache.match(p)))).every(Boolean);}',images)
             context.set_offline(True);page.reload()
-            page.locator('.home-assessments [data-view=diagnostics]').click();page.locator('[data-action=resume-diagnostic]').first.click()
+            page.locator('[data-action=resume-diagnostic]').first.click()
             page.get_by_text('診断 3 / 30問',exact=True).wait_for()
             assert page.locator(f'[name=diagnostic-answer][value="{answer}"]').is_checked()
             assert json.dumps(run(page)['slots'],sort_keys=True)==frozen
@@ -84,13 +94,14 @@ with sync_playwright() as p:
     for i in range(len(derived)):
         assert reviews.nth(i).locator('.reason-list li').count()==4
     reviews.first.locator('summary').click();assert reviews.first.locator('.reason-list li').count()==4
-    artifact=Path('/workspace/scratch/diagnostic-review-20261008');artifact.mkdir(exist_ok=True)
+    artifact=ARTIFACTS/'results';artifact.mkdir(exist_ok=True)
     page.screenshot(path=str(artifact/('public-results.png' if URL.startswith('https:') else 'local-results.png')),full_page=True)
     page.get_by_role('button',name='結果と学習状況をAIへ渡す',exact=True).click()
+    page.get_by_text('JSON・フォーマット',exact=True).click()
     page.get_by_role('button',name='学習状況JSONをコピー',exact=True).click()
     page.get_by_text('コピーしました。',exact=True).wait_for()
     summary=json.loads(page.evaluate('navigator.clipboard.readText()'))
-    assert summary['learning']['all']['completedAttempts']==30-len(derived)
+    assert next(part for part in summary['learningByPart'] if part['examPartId']=='objective')['all']['completedAttempts']==30-len(derived)
     result=summary['diagnostics'][0]
     assert result['answered']==30 and result['correct']==30-len(derived) and result['assistance']=='none'
     assert next(c for c in result['composition'] if c['kind']=='derived')['answered']==len(derived)
@@ -101,9 +112,10 @@ with sync_playwright() as p:
     context.set_offline(False);page.reload()
     # The sidebar exists in the HTML before the application has opened its store.
     # Wait for the restored view to render before clicking navigation on a slow host.
-    page.get_by_role('heading',name='問題と教材',exact=True).wait_for()
+    page.get_by_role('heading',name='問題を探す',exact=True).wait_for()
     page.locator('.sidebar [data-view=home]').click()
     page.locator('.home-assessments [data-view=diagnostics]').click()
+    page.get_by_text('過去の診断',exact=True).click()
     page.get_by_role('button',name='結果を見る',exact=True).click()
     reviews=page.locator('.diagnostic-review').filter(has=page.locator('button').filter(has_text='元の問題を学習'))
     reviews.first.locator('summary').click();reviews.first.get_by_role('button',name='元の問題を学習',exact=True).click()

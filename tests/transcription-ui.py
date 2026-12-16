@@ -2,7 +2,7 @@
 import json,os,shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_storage import nav,state,wait_for_async
+from browser_storage import reset_filters, nav,state,wait_for_async
 
 ROOT=Path(__file__).resolve().parents[1]
 URL=os.environ.get('AP_STUDY_URL','http://127.0.0.1:4173/')
@@ -18,7 +18,7 @@ with sync_playwright() as p:
  context=browser.new_context(viewport={'width':390,'height':844});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
  page.goto(URL);page.locator('.quick-start').wait_for()
  def open_q(id):
-  nav(page,'materials');page.locator('[data-action=reset-filters]').click();q=bank[id]
+  nav(page,'materials');reset_filters(page);q=bank[id]
   page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season']);page.locator('[name=query]').fill(q['title'])
   page.locator(f'[data-action=start][data-id="{id}"]').click();page.get_by_role('button',name='回答する',exact=True).wait_for();state(page)
  def fits():

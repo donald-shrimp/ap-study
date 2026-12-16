@@ -2,7 +2,7 @@
 import os,json,shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_storage import state,nav
+from browser_storage import reset_filters, state,nav
 ROOT=Path(__file__).resolve().parents[1]
 URL=os.getenv('AP_STUDY_URL','http://127.0.0.1:4173/')
 questions={q['id']:q for q in json.loads((ROOT/'data/questions.json').read_text())}
@@ -10,7 +10,7 @@ context=json.loads((ROOT/'content/ap/study-context.json').read_text())
 def current(page):
  s=state(page);return next(a for a in s['attempts'] if a['id']==s['currentId'])
 def locate(page,q):
- nav(page,'materials');page.locator('[data-action=reset-filters]').click();page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season']);page.locator('[name=query]').fill(q['title']);return page.locator(f'[data-action=start][data-id="{q["id"]}"]')
+ nav(page,'materials');reset_filters(page);page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season']);page.locator('[name=query]').fill(q['title']);return page.locator(f'[data-action=start][data-id="{q["id"]}"]')
 with sync_playwright() as p:
  opts={'executable_path':shutil.which('chromium'),'args':['--no-sandbox']}
  if URL.startswith('https://') and os.getenv('HTTPS_PROXY'):opts['proxy']={'server':os.environ['HTTPS_PROXY'],'bypass':'127.0.0.1,localhost'}

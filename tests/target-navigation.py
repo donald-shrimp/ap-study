@@ -1,9 +1,10 @@
 """Real target links, URL precedence, history, tabs, shared plans and offline caches."""
 from browser_storage import nav
 import json,os,shutil,tempfile
+from datetime import date,timedelta
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from browser_storage import select_target,state,open_plan_editor,open_data_management,wait_for_async
+from browser_storage import open_written_case,select_target,state,open_plan_editor,open_data_management,wait_for_async
 
 URL=os.environ.get('AP_STUDY_URL','http://127.0.0.1:4173/ap/')
 ROOT=URL.rsplit('ap/',1)[0]
@@ -14,7 +15,7 @@ with sync_playwright() as p:
  ctx=b.new_context(viewport={'width':390,'height':844});page=ctx.new_page();errors=[];requests=[]
  page.on('pageerror',lambda e:errors.append(str(e)));page.on('request',lambda r:requests.append(r.url))
  page.goto(ROOT+'?qualifications');page.get_by_role('heading',name='資格・科目を選ぶ').wait_for()
- assert page.locator('.qualification-option').count()==3
+ assert page.locator('.qualification-option').count()==5
  assert page.locator('[data-qualification-id=ap][data-part-id=objective]').inner_text().startswith('応用情報－科目A\n800問')
  assert page.locator('[data-qualification-id=ap][data-part-id=written]').inner_text().startswith(f'応用情報－科目B\n大問{WRITTEN_COUNT}題')
  assert not any('/packs/' in u or '/index.' in u for u in requests)
@@ -45,11 +46,12 @@ with sync_playwright() as p:
  page.reload();page.locator('#qualification-switch[data-part-id=written]').wait_for()
  # The same plan/date is visible from both AP targets.
  select_target(page,'objective');nav(page,'history');page.locator('#main [data-view=planning]').click();open_plan_editor(page);page.locator('#exam-form').wait_for()
- page.locator('[name=exam-objective]').fill('2026-12-01');page.get_by_role('button',name='受験日・条件を保存',exact=True).click();page.get_by_text('受験日・条件を保存しました。',exact=True).wait_for()
- select_target(page,'written');page.get_by_role('button',name='計画を見る',exact=True).click();open_plan_editor(page);page.locator('#exam-form').wait_for();assert page.locator('[name=exam-objective]').input_value()=='2026-12-01'
+ exam_date=(date.today()+timedelta(days=30)).isoformat()
+ page.locator('[name=exam-objective]').fill(exam_date);page.get_by_role('button',name='受験日・条件を保存',exact=True).click();page.get_by_text('受験日・条件を保存しました。',exact=True).wait_for()
+ select_target(page,'written');page.get_by_role('button',name='計画を見る',exact=True).click();open_plan_editor(page);page.locator('#exam-form').wait_for();assert page.locator('[name=exam-objective]').input_value()==exam_date
  # B draft/save failure prevents both header and brand exits without losing input.
- page.locator('.sidebar [data-view=home]').click();page.locator('[data-action=written-start]').first.click();page.locator('textarea[data-written-key]').fill('別タブでも維持')
- wait_for_async(page,"async()=>{const {createLocalStore}=await import(new URL('src/storage/local.js',document.baseURI)),s=createLocalStore({qualificationId:'ap',rootPath:new URL('.',document.baseURI).pathname});try{const i=await s.identity(),{createWorkspaceStore}=await import(new URL('src/storage/workspace.js',document.baseURI)),w=createWorkspaceStore({...i,rootPath:new URL('.',document.baseURI).pathname,namespaceName:'written',validate:(k,p)=>p});try{return (await w.read()).some(r=>r.payload.responses['q1--answer']?.value==='別タブでも維持');}finally{await w.close();}}finally{await s.close();}}")
+ page.locator('.sidebar [data-view=home]').click();open_written_case(page,'ap-r07h-pm1');page.locator('textarea[data-written-key]').fill('別タブでも維持')
+ wait_for_async(page,"async()=>{const {createLocalStore}=await import(new URL('src/storage/local.js',document.baseURI)),s=createLocalStore({qualificationId:'ap',rootPath:new URL('.',document.baseURI).pathname});try{const i=await s.identity(),{createWorkspaceStore}=await import(new URL('src/storage/workspace.js',document.baseURI)),w=createWorkspaceStore({...i,rootPath:new URL('.',document.baseURI).pathname,namespaceName:'written',validate:(k,p)=>p});try{return (await w.read()).some(r=>Object.values(r.payload.responses).some(response=>response.value==='別タブでも維持'));}finally{await w.close();}}finally{await s.close();}}")
  other.goto(ROOT+'ap/?part=objective&entry=home');other.locator('#qualification-switch[data-part-id=objective]').wait_for();assert page.locator('textarea[data-written-key]').input_value()=='別タブでも維持'
  page.evaluate("()=>{window.savedPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='documents')throw new DOMException('test','QuotaExceededError');return window.savedPut.apply(this,a);};}")
  page.locator('textarea[data-written-key]').fill('保存失敗も保持');page.get_by_role('button',name='保存を再試行',exact=True).wait_for();previous_url=page.url

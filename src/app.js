@@ -182,6 +182,9 @@ function updateTextSize(){
   const size=state.settings.textSize??100;
   document.documentElement.classList.remove('large-text');
   document.documentElement.style.setProperty('--study-text-scale',String(size/100));
+  const reset=$('#text-reset');
+  if(size===100&&document.activeElement===reset)$('#text-larger').focus({preventScroll:true});
+  reset.hidden=size===100;
   $('#text-size').textContent=`${size}%`;
   $('#text-smaller').disabled=size===50;$('#text-larger').disabled=size===140;
 }
@@ -193,7 +196,7 @@ function render(focus = true, preserveY = null) {
   if(!focus&&isWritten()&&document.activeElement?.matches('textarea[data-written-key],input[type="text"][data-written-key]'))return;
   if(!focus&&document.activeElement?.matches('input[data-reading-topic]'))return;
   updateTextSize();
-  const displayView=activeView();document.querySelectorAll('.nav-item').forEach(b=>{const v=['home','study','mocks','packs','pack','reflection'].includes(displayView)?'home':['history','planning','diagnostics','diagnostic','review','mock-records'].includes(displayView)?'history':'topics',active=b.dataset.view===v;b.classList.toggle('active',active);active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');});
+  const displayView=activeView();document.querySelectorAll('.nav-item').forEach(b=>{const v=['home','study','flashcards','diagnostics','mocks','packs','pack','reflection'].includes(displayView)?'home':['history','planning','diagnostic','review','mock-records'].includes(displayView)?'history':'topics',active=b.dataset.view===v;b.classList.toggle('active',active);active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');});
   if(state.view==='home'){displayedEntryActions=entryActions();displayedNextAction=displayedEntryActions[state.settings.lastEntry]||nextAction();}
   if(isWritten()&&written)written.renderInto(main);
   else main.innerHTML = (isWritten()?'<p>大問を読み込んでいます。</p>':state.view==='mocks'&&planner?planner.views().mocksHTML():state.view==='mock-records'&&planner?planner.views().mockDetailHTML():state.view==='flashcards'&&cards?cards.html():state.view==='planning'&&planner ? planner.views().planningHTML() : state.view==='diagnostics'&&planner ? planner.views().diagnosticsHTML() : state.view==='diagnostic'&&planner ? planner.views().diagnosticHTML() : state.view==='study' && current() ? views().studyHTML() : state.view==='topics' ? views().topicsHTML() : state.view==='review' ? views().reviewHTML() : state.view==='history' ? views().historyHTML() : state.view==='materials' ? views().materialsHTML() : views().homeHTML());
@@ -208,6 +211,26 @@ function go(view,options={}) { if(!store)return;if(isWritten()){navigation++;wri
  if(view==='history')fieldPartId=targetPartId;
  if(view==='review'){reviewTopicId=options.reviewTopicId||null;reviewPartId=options.reviewPartId||null;}
  if(view!=='home'){displayedNextAction=null;displayedEntryActions=null;}navigation++;main.setAttribute('aria-busy','false');state.view=view; learning?.apply();save(); render();
+}
+async function pauseStudy(attempt) {
+  if(!attempt||complete(attempt))return;
+  const token=++navigation,previous={status:attempt.status,updatedAt:attempt.updatedAt};
+  attempt.status='postponed';attempt.updatedAt=now();
+  state.currentId=null;state.view='home';
+  const controls=main.querySelectorAll('.study-toolbar,.question-panel');
+  controls.forEach(el=>el.inert=true);
+  main.setAttribute('aria-busy','true');
+  try {
+    const saved=await save();
+    if(token!==navigation)return;
+    if(!saved){
+      Object.assign(attempt,previous);
+      state.currentId=attempt.id;state.view='study';
+    } else learning?.apply();
+  } finally {
+    controls.forEach(el=>el.inert=false);
+    if(token===navigation){main.setAttribute('aria-busy','false');render();}
+  }
 }
 let opening=false;
 async function start(id, newSession = false, options = {}) {
@@ -317,7 +340,16 @@ async function openEditor(id) {
   $('#editor-dialog').showModal();
 }
 
-main.addEventListener('toggle',e=>{const d=e.target;if(!d.matches?.('.original-question')||!d.open)return;const box=d.querySelector('.original-content');if(!box)return;if(!online){box.textContent='原本画像はオンラインで参照できます。';return;}if(!box.querySelector('img'))box.innerHTML=views().sourceImagesHTML(current()?.questionSnapshot||question(d.dataset.questionId));},true);
+main.addEventListener('toggle',e=>{
+  const details=e.target;
+  if(!details.matches?.('.original-question')||!details.open)return;
+  const box=details.querySelector('.original-content');
+  if(!box||box.querySelector('img'))return;
+  if(!online){box.textContent='原本画像はオンラインで参照できます。';return;}
+  const originals=details.querySelector('template');
+  if(originals)box.replaceChildren(originals.content.cloneNode(true));
+  else box.innerHTML=views().sourceImagesHTML(current()?.questionSnapshot||question(details.dataset.questionId));
+},true);
 
 main.addEventListener('click',async e=>{
   const el=e.target.closest('[data-action],[data-view]'); if(!el) return;
@@ -328,7 +360,9 @@ main.addEventListener('click',async e=>{
   if(await cards?.action(el))return;
   if(await planner?.action(el))return;
   if(action==='entry-start'||action==='entry-resume'){const mode=el.dataset.paperMode;if(!['all','paperless','desk'].includes(mode))return;if(mode!=='all'&&!studyContext)studyContext=await content.loadStudyContext();if(action==='entry-resume')await resume(el.dataset.id,mode);else await start(el.dataset.id,true,{topic:qualification.topics.find(t=>t.id===el.dataset.topicId)?.name||null,examPartId:el.dataset.partId||null,paperMode:mode});}
-  else if(action==='paper-mode'){const mode=['paperless','desk'].includes(el.dataset.mode)?el.dataset.mode:'all',token=++navigation;if(mode!=='all'){studyContext=await content.loadStudyContext();if(token!==navigation)return;}state.settings.paperMode=mode;if(await save())notice('');render(false);}
+  else if(action==='paper-mode'){const mode=['paperless','desk'].includes(el.dataset.mode)?el.dataset.mode:'all',token=++navigation;if(mode!=='all'){studyContext=await content.loadStudyContext();if(token!==navigation)return;}state.settings.paperMode=mode;if(await save())notice('');render(false);
+    main.querySelector('[data-action="paper-mode"][aria-pressed="true"]')?.focus({preventScroll:true});
+  }
 
   else if(action==='desk-later'&&a&&!complete(a)){const before={attempt:structuredClone(a),deskQuestionIds:state.settings.deskQuestionIds};state.settings.deskQuestionIds=[...new Set([...state.settings.deskQuestionIds,a.questionId])];a.status='postponed';a.entryMode='desk';if(a.practiceScope)a.practiceScope.paperMode='desk';a.updatedAt=now();state.currentId=null;if(!await save({learningOperations:[learning?.operation('desk',{questionId:a.questionId,value:true}),learning?.contextOperation(a)].filter(Boolean)})){Object.assign(a,before.attempt);state.settings.deskQuestionIds=before.deskQuestionIds;state.currentId=a.id;render(false);return;}go('home');notice('中断しました。「書いて考える1問」から再開できます。');}
   else if(action==='start-session') {const candidate=nextAction(false,state.settings.paperMode,true);if(candidate.kind==='resume'){await resume(candidate.attemptId);return;}if(candidate.kind==='question')await start(candidate.questionId,true,{topic:qualification.topics.find(t=>t.id===candidate.scope.topicId)?.name||null,examPartId:candidate.scope.examPartId,paperMode:el.dataset.paperMode||state.settings.paperMode});else notice(candidate.reason);}
@@ -346,13 +380,21 @@ main.addEventListener('click',async e=>{
   else if(action==='plan-start'){const phase=activePhase(planner?.plan());if(!phase){notice('現在の期間の計画はありません。ホームから1問始められます。');return;}await start(null,true,{intent:'topic',topicIds:phase.focusTopicIds,examPartIds:phase.examPartIds,paperMode:el.dataset.paperMode||state.settings.paperMode});}
   else if(action==='review-start')await start(el.dataset.id,true,{intent:'review',topic:qualification.topics.find(t=>t.id===reviewTopicId)?.name||null,examPartId:reviewPartId,paperMode:'all',returnView:'review'});
   else if(action==='start'){const direct=state.session.intent==='direct'&&state.view==='study',returnView=direct?state.session.returnView:state.view==='study'?'study':state.view,returnSession=state.view==='study'?(direct?state.session.returnSession:structuredClone(state.session)):null,returnAttemptId=direct?state.session.returnAttemptId:state.currentId;await start(el.dataset.id,true,{intent:'direct',paperMode:'all',returnView,returnSession,returnAttemptId,returnRunId:state.currentRunId});}
-  else if(action==='direct-return'){const session=state.session,old=current();if(old&&!complete(old)){old.status='postponed';old.updatedAt=now();}if(session.returnSession){state.session=session.returnSession;const target=state.attempts.find(a=>a.id===session.returnAttemptId);if(target&&!complete(target))await resume(target.id);else {state.currentId=null;const next=pickQuestion();if(next.kind==='question')await start();else {go(state.session.intent==='review'?'review':'home');notice(next.reason);}}}else {state.currentId=null;if(session.returnRunId)state.currentRunId=session.returnRunId;if(session.returnView==='flashcards')await cards.action({dataset:{action:'cards-open'}});else go(session.returnView==='study'?'home':session.returnView||'home');}}
+  else if(action==='direct-return'){const session=state.session,old=current();if(old&&!complete(old)){old.status='postponed';old.updatedAt=now();}if(session.returnSession){state.session=session.returnSession;const target=state.attempts.find(a=>a.id===session.returnAttemptId);if(target&&!complete(target))await resume(target.id);else {state.currentId=null;const next=pickQuestion();if(next.kind==='question')await start();else {go(state.session.intent==='review'?'review':'home');notice(next.reason);}}}else {state.currentId=null;if(session.returnRunId)state.currentRunId=session.returnRunId;if(session.returnView==='flashcards')await cards.action({dataset:{action:'cards-open'}});else {
+      go(session.returnView==='study'?'home':session.returnView||'home');
+      if(session.returnView==='materials'&&old){
+        const row=main.querySelector(`#catalog-results [data-action="start"][data-id="${CSS.escape(old.questionId)}"]`);
+        row?.focus({preventScroll:true});
+        row?.scrollIntoView({block:'nearest'});
+      }
+    }}}
 
   else if(action==='resume') await resume(el.dataset.id);
   else if(action==='latest-hints') await useLatestHints();
   else if(action==='next') start();
   else if(action==='postpone'&&a&&!complete(a)){const before={status:a.status,deferred:a.deferred,updatedAt:a.updatedAt,excludedQuestionIds:state.session.excludedQuestionIds};a.status='postponed';a.deferred=true;a.updatedAt=now();state.session.excludedQuestionIds=[...new Set([...(state.session.excludedQuestionIds||[]),a.questionId])];state.currentId=null;if(!await save({learningOperations:[learning?.operation('deferred',{questionId:a.questionId,value:true})].filter(Boolean)})){Object.assign(a,{status:before.status,deferred:before.deferred,updatedAt:before.updatedAt});state.currentId=a.id;state.session.excludedQuestionIds=before.excludedQuestionIds||[];render(false);return;}if(state.session.intent==='direct'){go(state.session.returnView==='study'?'home':state.session.returnView||'home');notice('先送りした問題は記録から再開できます。');}else if(pickQuestion().kind==='question')await start();else {const reason=pickQuestion().reason;go('home');notice(reason);}}
-  else if(['pause','end'].includes(action)) { if(a&&!complete(a)) {a.status='postponed';a.updatedAt=now();} state.currentId=null;go('home'); }
+  else if(action==='pause')await pauseStudy(a);
+  else if(action==='end'){state.currentId=null;go('home');}
   else if(action==='hint'&&a) {
     if(!openHint(a))return;
     const y=window.scrollY;save();render(false);const hints=document.querySelector('.result-hints');if(hints)hints.open=true;window.scrollTo(0,y); const shown=document.querySelectorAll('.hint-box');shown[shown.length-1]?.focus({preventScroll:true});
@@ -406,7 +448,7 @@ async function clearDesk(id){
  refreshDeskSettings();render(false);
 }
 function refreshDataControls(){if(!qualification)return;for(const id of ['special-data','card-data-management','card-backup-note','clear-cards'])$('#'+id).hidden=!qualification.flashcards;$('#delete-records').hidden=$('#clear-state').hidden&&$('#clear-cards').hidden;refreshDeskSettings();}
-$('#settings-button').addEventListener('click',()=>{refreshDataControls();$('#legal-study-settings').hidden=!(qualification?.requiresLegalContext||base.some(q=>q.legalReview));$('#exclude-outdated').checked=state.settings.excludeOutdated!==false;$('#settings-dialog').showModal();account?.refreshGuestAvailability();});
+$('#settings-button').addEventListener('click',()=>{refreshDataControls();$('#legal-study-settings').hidden=!(qualification?.requiresLegalContext||base.some(q=>q.legalReview));$('#exclude-outdated').checked=state.settings.excludeOutdated!==false;$('#settings-dialog').showModal();$('#settings-dialog').scrollTop=0;account?.refreshGuestAvailability();});
 $('#settings-dialog').addEventListener('click',async e=>{
  const el=e.target.closest('[data-action]');if(!el)return;
  if(main.inert||recordMaintenance){notice('保存中です。少し待ってから操作してください。');return;}

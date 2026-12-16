@@ -17,6 +17,45 @@ import {mountWrittenSplit,writtenSplitPosition} from '../ui/written-split.js';
 import {esc,timeText} from '../utils.js';
 import {studyQueue,caseRecommendation,validCaseScope} from '../domain/study-queue.js';
 
+// Only omit known operational prompts. Keep the original question and its
+// polarity (e.g. 最も不適切) on the answer pane, including on small screens.
+const practicalInstructions=new Set([
+ '公式問題の条件に従い、各回答欄を埋める。',
+ '原本の計算指示と指定単位を守り、数値を回答する。',
+ '原本にある指定単位・端数処理・数値表を参照して計算する。',
+ '原本の4択から1つ選ぶ。',
+ '原本から4択の正答番号を1つ選択する。',
+ '各記述について適切か不適切かを判定する。',
+ '各記述の正誤（○・×）を回答欄ごとに判定する。',
+ '（ア）～（エ）の各行為が適切か、回答欄ごとに○または×を選ぶ。',
+ '（ア）配当性向と（イ）ＰＢＲをそれぞれ数値で入力する。',
+ '語群の番号を（ア）〜（ウ）それぞれの欄で選択する。',
+ '計算結果の数字のみを％単位で入力する。'
+]);
+
+function writtenHeading(material,metadata){
+ const {packLabel,number}=metadata;
+ const session=[packLabel,number&&'問'+number].filter(Boolean).join(' · ');
+ const generic=material.examPartId==='jafp-practical'&&packLabel&&number&&
+  /^\d{4}年(?:\d+月(?:\d+日)?)?(?:公表)? (?:FP2級・日本FP協会|2級)?実技[ ・]問\d+$/.test(material.title);
+ return generic?{title:session,session:''}:{title:material.title,session};
+}
+
+function writtenPrompt(material,item){
+ const {fields}=item;
+ const prompt=material.id==='ap-r04a-pm6'&&item.id==='q1'
+  ?item.prompt.replace(/\r?\n\r?\n図で回答する箇所は，線・矢印の向きと多重度，属性の下線を言葉でも説明し，原本及び公式例と照合して自己評価してください。$/,'')
+  :item.prompt;
+ const heading=material.items.length>1?item.label:'回答';
+ if(material.examPartId!=='jafp-practical'||!material.body)return {heading,prompt};
+ const field=fields.length===1?fields[0]:null;
+ const unit=field?.numeric?.unit;
+ if(!practicalInstructions.has(prompt)&&!(unit&&prompt===field.label+'を'+unit+'で答える。'))return {heading,prompt};
+ // The number and unit are already next to the input. Retain what is being calculated.
+ const target=unit&&!['回答',unit+'で回答'].includes(field.label)?field.label:'';
+ return {heading:target||heading,prompt:''};
+}
+
 export function createWrittenFeature({qualification,rootPath,content,getStore,onUpdate,onChanged,onNotice,getPlanViews,studyAllowed=()=>true,getTargetPart=()=>qualification.examParts.find(p=>p.unit==='cases')?.id,getOnline=()=>navigator.onLine,getSavedAssets=async()=>new Set()}){
  const pendingDrafts=new Map();let lastError='';
  let workspace,rows=[],cases=[],currentId=null,view='home',queue=Promise.resolve(),busy=false,aiKey=null,generation=0,draftDOM=false;
@@ -26,10 +65,15 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const emptyReflection=()=>({scroll:0,open:[]});
  let reflectionReturnRunId=null,reflection=emptyReflection(),explanation=null,reflectionLoading=false,reflectionFailed=false;
  let individualActionsKey=null;
- // AP written study keeps its reading view in the device-local checkpoint.
- const usesSplit=qualification.id==='ap';
+ const usesSplit=qualification.id==='ap'||qualification.id==='fp2';
  let splitController,splitPositions={};
- const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`;
+ // Keep the existing on-device preferences for each qualification.
+ const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`+(qualification.id==='fp2'?':fp2':'');
+ function detachLayout(){
+  splitController?.capture();
+  splitController?.destroy();
+  splitController=null;
+ }
  function splitPosition(run){
   const saved=splitPositions[run.id];
   if(!saved||saved.itemId!==run.progress.currentItemId)splitPositions[run.id]=writtenSplitPosition(run,saved);
@@ -57,7 +101,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const checkpointKey=(identity,examPartId=partId())=>`hitomon-v2:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
  let cpKey;
  function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions:usesSplit?splitPositions:undefined,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
- async function bind({loadMaterial=true}={}){splitController?.capture();splitController?.destroy();splitController=null;const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
+ async function bind({loadMaterial=true}={}){detachLayout();const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
   feedbackCases=feedback;
   originalCases=new Map(materials.filter(c=>c.examPartId===partId()).map(c=>[c.id,c]));
   cases=[...originalCases.values()].map(c=>withAnswerSets(c,revisions[c.id]));await refreshAvailability();activeIdentity=identity;cpKey=checkpointKey(identity);let cp;try{cp=JSON.parse(localStorage.getItem(cpKey));}catch{}
@@ -299,15 +343,44 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   return caseBodyHTML(material,content.rootURL||document.baseURI,metadata(c.id).referenceTargets,{inlineZoom:usesSplit});
  }
  function originals(c){const url=c.sourceRecord?.questionUrl;if(!c.sourceImages.length&&!url&&!c.source)return '';return `<details class="written-originals"><summary>原本・出典</summary><p class="small muted">${esc(c.source)}</p>${!getOnline()?'原本はオンラインで参照できます。':c.sourceImages.map((p,i)=>`<a href="${esc(new URL(p,document.baseURI))}" target="_blank" rel="noopener">原本 ${i+1}ページ ↗</a>`).join(' · ')+(url?`<p><a href="${esc(url)}" target="_blank" rel="noopener">公式問題PDF ↗</a></p>`:'')}</details>`;}
- function modeHTML(){return `<details class="case-options"><summary>学習の設定</summary><label class="case-mode">解答の確認<select name="written-study-mode"><option value="learning" ${studyMode==='learning'?'selected':''}>小問ごと</option><option value="exam" ${studyMode==='exam'?'selected':''}>最後にまとめて</option></select></label></details>`;}
- function caseRows(list,scope={}){return list.map(c=>{const m=metadata(c.id),topic=scope.packId&&m.caseTopicId?caseTopicName(c):'';return `<article class="written-case-option"><h3>${m.number?'問'+m.number+' · ':''}${esc(c.title)}</h3><p class="small muted">${esc(m.packLabel||'')}${topic?' · '+esc(topic):''} · ${c.items.length}小問${usable(c)?'':' · 図が未保存'}</p><button class="button secondary" data-action="written-start" ${usable(c)?'':'disabled'} data-id="${esc(c.id)}" data-topic="${esc(scope.topicId||'')}" data-pack="${esc(scope.packId||'')}" data-order="${esc(scope.order||'recommended')}">この${esc(caseLabel)}を解く</button></article>`;}).join('');}
+ function modeHTML(){
+  return `<details class="case-options"><summary>学習の設定<span class="case-current-mode">答え合わせ · ${studyMode==='exam'?'最後にまとめて':'小問ごと'}</span></summary>
+    <label class="case-mode">答え合わせ<select name="written-study-mode"><option value="learning" ${studyMode==='learning'?'selected':''}>小問ごと</option><option value="exam" ${studyMode==='exam'?'selected':''}>最後にまとめて</option></select></label></details>`;
+ }
+ function caseRows(list,scope={}){
+  return list.map(c=>{
+   const m=metadata(c.id),available=usable(c);
+   const details=[scope.packId?m.caseTopicId&&caseTopicName(c):m.packLabel,c.items.length>1&&`${c.items.length}小問`,!available&&'図が未保存'].filter(Boolean);
+   return `<article class="written-case-option">
+     <button class="field-start" data-action="written-start" ${available?'':'disabled'} data-id="${esc(c.id)}" data-topic="${esc(scope.topicId||'')}" data-pack="${esc(scope.packId||'')}" data-order="${esc(scope.order||'recommended')}">
+       <span class="field-copy"><strong>${m.number?'問'+m.number+' · ':''}${esc(c.title)}</strong>${details.length?`<span class="small muted">${esc(details.join(' · '))}</span>`:''}</span>
+       <span class="field-arrow"><span class="sr-only">を解く</span><span aria-hidden="true">→</span></span>
+     </button>
+   </article>`;
+  }).join('');
+ }
  function homeHTML(){
   const pending=(current()?.progress.status!=='completed'&&current()&&studyAllowed(cases.find(c=>c.id===current().caseId)||current().material)?current():null)||runs().filter(r=>r.progress.status!=='completed'&&studyAllowed(cases.find(c=>c.id===r.caseId)||r.material)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0],available=candidates(newScope()).length;
   const entrances=[pending?studyEntryButton({label:'続きから',primary:true,attributes:{'data-action':'written-resume','data-id':pending.id}}):'',studyEntryButton({label:'おすすめで1'+countLabel,primary:!pending,disabled:!available,attributes:{'data-action':'written-start'}}),studyEntryButton({label:'分野から選ぶ',field:true,attributes:{'data-view':'topics'}}),studyEntryButton({label:'試験回から選ぶ',field:true,attributes:{'data-action':'written-packs'}})].join('');
   return `<div class="home-core"><section class="panel quick-start-panel hero-start study-entry"><h1 class="entry-heading">とりあえずはじめる</h1><div class="quick-start entry-list">${entrances}</div></section>${modeHTML()}${getPlanViews()?.homeSupportHTML()||''}</div>`;
  }
- function packsHTML(){const packs=[...new Map(eligibleCases().map(c=>metadata(c.id)).filter(m=>m.packId).map(m=>[m.packId,m])).values()].sort((a,b)=>b.packId.localeCompare(a.packId));return `<div class="page-heading"><h1>試験回から選ぶ</h1></div><div class="case-pack-grid">${packs.map(p=>`<button class="button secondary case-pack-card" data-action="written-pack" data-pack="${esc(p.packId)}"><strong>${esc(p.packLabel)}</strong><span>${eligibleCases().filter(c=>metadata(c.id).packId===p.packId).length}${esc(countLabel)}</span></button>`).join('')}</div>${!packs.length?'<p class="empty">試験回の情報を読み込めませんでした。接続後に開き直してください。</p>':''}`;}
- function packHTML(){const m=catalog().find(e=>e.packId===browsePackId),list=scopedCases().filter(c=>studyAllowed(c)&&c.packId===browsePackId).sort((a,b)=>a.number-b.number),usableAny=list.some(usable);return `<div class="page-heading"><h1>${esc(m?.packLabel||'試験回')}</h1>${studyBackButton({action:'written-packs',label:'試験回の一覧',home:true})}</div><section class="panel"><div class="button-row"><button class="button primary" data-action="written-sequence" data-pack="${esc(browsePackId)}" ${usableAny?'':'disabled'}>番号順で解く</button><button class="button secondary" data-action="written-recommend" data-pack="${esc(browsePackId)}" ${usableAny?'':'disabled'}>おすすめで解く</button></div>${modeHTML()}<button class="button quiet" data-action="offline-open" data-pack="${esc(browsePackId)}">この試験回を端末に保存</button></section><section class="panel"><h2>${list.length}${esc(countLabel)}</h2>${caseRows(list,{packId:browsePackId,order:'number'})}</section>`;}
+ function packsHTML(){
+  const counts=new Map();
+  for(const c of eligibleCases()){
+   const m=metadata(c.id);
+   if(!m.packId)continue;
+   if(!counts.has(m.packId))counts.set(m.packId,{...m,count:0});
+   counts.get(m.packId).count++;
+  }
+  const dateKey=id=>id.replace(/-spring$/,'04').replace(/-autumn$/,'10');
+  const packs=[...counts.values()].sort((a,b)=>dateKey(b.packId).localeCompare(dateKey(a.packId)));
+  const uniform=packs.length>1&&packs.every(p=>p.count===packs[0].count);
+  return `<div class="page-heading"><h1>試験回から選ぶ</h1>${uniform?`<span class="small muted">各${packs[0].count}${esc(countLabel)}</span>`:''}</div>
+    <div class="case-pack-grid">${packs.map(p=>`<button class="button secondary case-pack-card" data-action="written-pack" data-pack="${esc(p.packId)}">
+      <strong>${esc(p.packLabel)}</strong><span class="field-direction">${uniform?'':p.count+esc(countLabel)}<span class="field-arrow" aria-hidden="true">→</span></span>
+    </button>`).join('')}</div>${!packs.length?'<p class="empty">試験回の情報を読み込めませんでした。接続後に開き直してください。</p>':''}`;
+ }
+ function packHTML(){const m=catalog().find(e=>e.packId===browsePackId),list=scopedCases().filter(c=>studyAllowed(c)&&c.packId===browsePackId).sort((a,b)=>a.number-b.number),usableAny=list.some(usable);return `<div class="page-heading"><h1>${esc(m?.packLabel||'試験回')}</h1>${studyBackButton({action:'written-packs',label:'試験回の一覧',back:true})}</div><section class="panel"><div class="button-row"><button class="button primary" data-action="written-sequence" data-pack="${esc(browsePackId)}" ${usableAny?'':'disabled'}>番号順で解く</button><button class="button secondary" data-action="written-recommend" data-pack="${esc(browsePackId)}" ${usableAny?'':'disabled'}>おすすめで解く</button></div>${modeHTML()}<button class="button quiet" data-action="offline-open" data-pack="${esc(browsePackId)}">この試験回を端末に保存</button></section><section class="panel"><h2>${list.length}${esc(countLabel)}</h2>${caseRows(list,{packId:browsePackId,order:'number'})}</section>`;}
  function historyHTML(){const ordered=runs().sort((a,b)=>Number(a.progress.status==='completed')-Number(b.progress.status==='completed')||b.updatedAt.localeCompare(a.updatedAt));
   const completed=ordered.filter(run=>run.progress.status==='completed'),unfinished=ordered.filter(run=>run.progress.status!=='completed');
   if(!ordered.length)return `<div class="page-heading"><h1>${esc(partLabel)}の記録</h1><button class="button quiet" data-view="planning">学習計画</button></div><section class="panel"><p>まだ学習記録はありません。</p><button class="button primary" data-action="written-start">1${esc(countLabel)}解く</button></section>`;
@@ -362,9 +435,6 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   if(!run)return homeHTML();
   const c=run.material,it=c.items.find(i=>i.id===run.progress.currentItemId)||c.items[0],result=caseResult(run);
   // Omit the appended guidance even when resuming a saved material snapshot.
-  const prompt=c.id==='ap-r04a-pm6'&&it.id==='q1'
-   ?it.prompt.replace(/\r?\n\r?\n図で回答する箇所は，線・矢印の向きと多重度，属性の下線を言葉でも説明し，原本及び公式例と照合して自己評価してください。$/,'')
-   :it.prompt;
   const feedback=feedbackForRun(run);
   const done=run.progress.status==='completed'&&result.total===run.assistance.viewedFields.length;
   const m=metadata(c.id),topic=caseTopicName(c);
@@ -388,6 +458,8 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const batchAction=slots.length>1&&drafts.length?`<div class="answer-actions written-batch-actions"><button class="button primary" data-action="written-check-item" data-id="${esc(it.id)}" ${checkable?'':'disabled'}>${batchLabel}</button></div>`:'';
   const itemNavigation=c.items.length>1?`<nav class="written-item-nav" aria-label="小問">${c.items.map(i=>`<button class="button secondary" data-action="written-item" data-id="${esc(i.id)}" aria-current="${it.id===i.id?'step':'false'}">${esc(i.label)}</button>`).join('')}</nav>`:'';
   const nextAction=studyActions(run,it,result,hasReflection,waitingReview);
+  const {title,session}=writtenHeading(c,m);
+  const {heading,prompt}=writtenPrompt(c,it);
   const fields=slots.map(slot=>{
    const label=slot.field.label;
    const showLabel=slots.length>1||!it.prompt.trim()&&!['回答','解答','記述'].includes(label);
@@ -395,10 +467,10 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   }).join('');
   const pane=usesSplit?'split':run.progress.pane;
   return `<div class="study-toolbar written-toolbar">${studyBackButton({view:'home',label:done?'ホーム':'中断',home:done})}${earlyEnd}${returning?`<button class="button secondary written-reflection-return" data-action="written-reflection-open">振り返りに戻る</button>`:''}${result.total>1?`<p class="page-note">回答 ${result.submitted} / ${result.total}${answerUnit}</p>`:''}</div>
-   <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(c.title)}</h1></div><div class="question-meta case-meta"><span class="badge">${esc(topic)}</span><span>${esc(m.packLabel||'')}${m.number?' · 問'+m.number:''}</span><span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span></div></header>${legalContextHTML(c)}
+   <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(title)}</h1></div><div class="question-meta case-meta"><span class="badge">${esc(topic)}</span>${session?`<span>${esc(session)}</span>`:''}<span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span></div></header>${legalContextHTML(c)}
    <div class="written-conflict-controls">${conflictControls(row(run.id))}</div><div class="written-save-actions" ${pendingDrafts.has(run.id)?'':'hidden'}><button class="button secondary" data-action="written-retry">保存を再試行</button></div>
    ${usesSplit?'':`<div class="written-mobile-tabs" role="group" aria-label="問題の表示"><button class="button secondary" data-action="written-pane" data-pane="questions" aria-pressed="${run.progress.pane==='questions'}">設問・回答</button><button class="button secondary" data-action="written-pane" data-pane="body" aria-pressed="${run.progress.pane==='body'}">問題文</button></div>`}
-   <div class="written-layout${usesSplit?' written-split':''}" data-pane="${pane}" ${usesSplit?`data-run="${esc(run.id)}" data-online="${getOnline()}"`:''}><section class="panel written-body" tabindex="0" aria-label="共通本文" ${usesSplit?'id="written-body"':''}><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section>${usesSplit?'<div class="written-divider" role="separator" aria-label="本文と解答の表示割合" aria-controls="written-body" tabindex="0"></div>':''}<section class="panel written-items" aria-label="設問と回答" ${usesSplit?'tabindex="0"':''}>${itemNavigation}<h2 class="written-panel-title${c.items.length>1?' sr-only':''}">${c.items.length>1?esc(it.label):'回答'}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}<div class="question-stem rich-question case-prompt">${questionTextHTML(prompt)}</div>${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
+   <div class="written-layout${usesSplit?' written-split':''}" data-pane="${pane}" ${usesSplit?`data-run="${esc(run.id)}" data-online="${getOnline()}"`:''}><section class="panel written-body" tabindex="0" aria-label="共通本文" ${usesSplit?'id="written-body"':''}><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section>${usesSplit?'<div class="written-divider" role="separator" aria-label="本文と解答の表示割合" aria-controls="written-body" tabindex="0"></div>':''}<section class="panel written-items" aria-label="設問と回答" ${usesSplit?'tabindex="0"':''}>${itemNavigation}<h2 class="written-panel-title${c.items.length>1||heading==='回答'?' sr-only':''}">${esc(heading)}</h2>${it.bodyRefs?.length?`<button class="button quiet" data-action="written-reference" data-ref="${esc(it.bodyRefs[0])}">本文の該当箇所を見る</button>`:''}${prompt?`<div class="question-stem rich-question case-prompt">${questionTextHTML(prompt)}</div>`:''}${updateAction}${individualActions}${fields}${batchAction}${ai}${reflectionAction}${nextAction}</section></div>`;
  }
  function topicsHTML(){return `<div class="page-heading"><h1>分野から選ぶ</h1></div>${modeHTML()}<div class="case-topics">${caseTopics.map(t=>{const list=eligibleCases().filter(c=>caseTopicId(c)===t.id);if(!list.length)return '';return `<section class="panel case-topic"><button class="field-start" data-action="written-recommend" data-topic="${esc(t.id)}" ${list.some(usable)?'':'disabled'}><span><strong class="field-name">${esc(t.name)}</strong><span class="small muted case-topic-count">${list.length}${esc(countLabel)}</span></span><span class="field-direction"><span class="field-arrow" aria-hidden="true">→</span></span></button><details><summary>問題を選ぶ</summary>${caseRows(list,{topicId:t.id})}</details></section>`;}).join('')}</div>`;}
  function html(){return view==='reflection'&&availableExplanation(current())?reflectionHTML():view==='reflection'?studyHTML():view==='planning'?getPlanViews().planningHTML():view==='study'?studyHTML():view==='topics'?topicsHTML():view==='packs'?packsHTML():view==='pack'?packHTML():['history','review'].includes(view)?historyHTML():homeHTML();}
@@ -453,7 +525,9 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   }
  }
  function input(el){
-  if(el.matches('[name=written-study-mode]')){studyMode=el.value==='exam'?'exam':'learning';checkpoint();return true;}
+  if(el.matches('[name=written-study-mode]')){studyMode=el.value==='exam'?'exam':'learning';
+   el.closest('.case-options').querySelector('.case-current-mode').textContent='答え合わせ · '+el.selectedOptions[0].textContent;
+   checkpoint();return true;}
   if(!el.matches('textarea[data-written-key],input[data-written-key],select[data-answer-set-entry]'))return false;
   const key=el.dataset.writtenKey;
   const group=el.closest('[data-answer-set]');
@@ -473,9 +547,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   draftDOM=true;edit(r=>{if(r.responses[key]?.value!==value)setCaseResponse(r,key,value);},{render:false});return true;
  }
  function renderInto(main){
-  splitController?.capture();
-  splitController?.destroy();
-  splitController=null;
+  detachLayout();
   const next=html(),previous=usesSplit?main.querySelector('.written-split'):null;
   if(previous&&previous.dataset.run===currentId&&previous.dataset.online===String(getOnline())&&view==='study'){
    // Keep decoded figures, expanded sources and the reading pane's scroll geometry.

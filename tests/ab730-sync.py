@@ -1,5 +1,5 @@
 """Actual AB bank, two separate browser stores and real Firebase SDK emulators only."""
-from browser_storage import assessment_action
+from browser_storage import reset_filters, assessment_action
 import json,shutil,uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -22,7 +22,7 @@ def login(page,email):
  else:popup.get_by_text('Add new account').click();popup.locator('#email-input').fill(email);popup.locator('#display-name-input').fill('AB real-bank test');popup.get_by_role('button',name='Sign in with Google.com',exact=True).click()
  page.wait_for_function('document.getElementById("account-name").textContent.includes('+json.dumps(email)+') && !document.getElementById("google-logout").disabled');synced(page)
 def open_q(page):
- nav(page,'materials');page.locator('[data-action=reset-filters]').click();page.locator('[name=query]').fill(q['title']);page.locator(f'[data-action=start][data-id="{q["id"]}"]').click();page.locator('[name=answer]').first.wait_for()
+ nav(page,'materials');reset_filters(page);page.locator('[name=query]').fill(q['title']);page.locator(f'[data-action=start][data-id="{q["id"]}"]').click();page.locator('[name=answer]').first.wait_for()
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox']);contexts=[browser.new_context(viewport={'width':390,'height':844}) for _ in range(2)];a,b=[c.new_page() for c in contexts];errors=[]
  for page in [a,b]:page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.goto(URL);page.locator('.quick-start').wait_for()
