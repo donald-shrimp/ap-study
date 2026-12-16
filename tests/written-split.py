@@ -83,6 +83,16 @@ def open_visual(control):
     return float(control.get_attribute('data-scroll-at-open'))
 
 
+def close_visual(dialog):
+    # The dialog hides and returns focus before its queued close event restores the pane.
+    dialog.evaluate('''el => {
+        el.dataset.closePending = '';
+        el.addEventListener('close', () => { delete el.dataset.closePending; }, {once: true});
+    }''')
+    dialog.get_by_role('button', name='閉じる').click()
+    expect(dialog).not_to_have_attribute('data-close-pending', '')
+
+
 def check_mobile(browser, url, input_protocol):
     options = {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True}
     with browser.new_context(**options) as context:
@@ -149,7 +159,7 @@ def check_mobile(browser, url, input_protocol):
         expect(dialog).to_be_visible()
         expect(dialog.locator('img')).to_have_attribute('alt', figure.locator('img').get_attribute('alt'))
         dialog.get_by_role('button', name='画像を拡大').click()
-        dialog.get_by_role('button', name='閉じる').click()
+        close_visual(dialog)
         expect(dialog).to_be_hidden()
         expect(figure).to_be_focused()
         expect(body).to_have_js_property('scrollTop', figure_offset)
@@ -233,7 +243,7 @@ def check_mobile(browser, url, input_protocol):
         body.locator('figure img').first.evaluate("img => {img.loading = 'eager'; return img.decode();}")
         offset = open_visual(table_zoom)
         expect(dialog.locator('table')).to_be_visible()
-        dialog.get_by_role('button', name='閉じる').click()
+        close_visual(dialog)
         expect(body).to_have_js_property('scrollTop', offset)
 
         editor.fill('検証用の解答')
@@ -344,7 +354,7 @@ def check_fp_split(browser, url):
         figure = body.get_by_role('button', name='図を拡大する').first
         figure.locator('img').evaluate("img => {img.loading = 'eager'; return img.decode();}")
         offset = open_visual(figure)
-        page.locator('#image-dialog').get_by_role('button', name='閉じる').click()
+        close_visual(page.locator('#image-dialog'))
         expect(body).to_have_js_property('scrollTop', offset)
         page.screenshot(path=str(ART / 'fp-resized.png'))
         editor.fill('12345')
