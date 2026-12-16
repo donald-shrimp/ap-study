@@ -1,6 +1,6 @@
 import {esc} from '../utils.js';
 export function compactFieldProgress(row){
- if(!row.total)return '<span class="field-measure small muted">未確認</span>';
+ if(!row.total)return '';
  return `<span class="field-measure"><span class="field-score">自力正解 ${row.correct} / ${row.total}問</span><span class="field-mini-bar" role="img" aria-label="自力正解 ${Math.round(row.rate*100)}%"><span style="width:${row.rate*100}%"></span></span>${row.smallSample?'<span class="small muted">記録少なめ</span>':''}</span>`;
 }
 export function fieldBar(row,{diagnostic=false}={}){

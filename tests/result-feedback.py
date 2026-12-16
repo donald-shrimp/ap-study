@@ -5,7 +5,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
-from browser_storage import nav
+from browser_storage import reset_filters, nav
 ROOT=Path(__file__).resolve().parents[1]
 manifest=json.loads((ROOT/'data/qualifications/ap/manifest.json').read_text())
 questions=[q for p in manifest['packs'] for q in json.loads((ROOT/'data/qualifications/ap'/p['url']).read_text())]
@@ -22,7 +22,7 @@ try:
   for width in (320,390,1440):
    for mode in ('correct','incorrect','reveal-empty','hint-correct','hint-wrong'):
     ctx=browser.new_context(viewport={'width':width,'height':900});pg=ctx.new_page();pg.goto(f'http://127.0.0.1:{server.server_port}/ap-study/ap/?part=objective&entry=home');pg.locator('.quick-start').wait_for()
-    nav(pg,'materials');pg.locator('[data-action=reset-filters]').click();pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
+    nav(pg,'materials');reset_filters(pg);pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
     if mode.startswith('hint-'):
      for _ in q['hints']:pg.locator('[data-action=hint]').click()
     if mode=='reveal-empty':pg.locator('[data-action=reveal]').click()

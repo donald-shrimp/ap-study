@@ -1,5 +1,5 @@
 """Pilot20 in real AP app: all hints, disclosure, offline and old record snapshots."""
-from browser_storage import open_offline
+from browser_storage import reset_filters, open_offline
 import json,os,shutil,tempfile,threading,importlib.util,sys
 from pathlib import Path
 from functools import partial
@@ -26,7 +26,7 @@ try:
   for pack in {q['packId'] for q in qs}:pg.locator(f'[data-offline-group="pack-{pack}-objective"]').check()
   pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.quick-start').wait_for()
   def open_q(q):
-   nav(pg,'materials');pg.locator('[data-action=reset-filters]').click();pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
+   nav(pg,'materials');reset_filters(pg);pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
   def submit(q):
    pg.get_by_role('radio').nth(q['answer']).check();pg.locator('[data-action=submit]').click();pg.locator('#result').wait_for();s=state(pg);return next(a for a in s['attempts'] if a['id']==s['currentId'])
   for n,q in enumerate(qs,1):

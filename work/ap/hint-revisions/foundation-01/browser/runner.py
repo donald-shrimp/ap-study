@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 sys.path.insert(0,str(Path(__file__).resolve().parents[5]/'tests'))
-from browser_storage import nav,state,write_state,open_data_management,open_answer_history
+from browser_storage import reset_filters,nav,state,write_state,open_data_management,open_answer_history
 ROOT=Path(__file__).resolve().parents[5];W=ROOT/'work/ap/objective-quality';ART=Path(tempfile.mkdtemp(prefix='hitomon-ap-quality-'))
 read=lambda p:json.loads(p.read_text());ids=read(ROOT/'work/ap/hint-revisions/foundation-01/manifest.json')['questionIds'];m=read(ROOT/'data/qualifications/ap/manifest.json')
 bank=[q for pack in m['packs'] for q in read(ROOT/'data/qualifications/ap'/pack['url'])];by={q['id']:q for q in bank};qs=[by[id] for id in ids]
@@ -26,7 +26,7 @@ try:
   for pack in {q['packId'] for q in qs}:pg.locator(f'[data-offline-group="pack-{pack}-objective"]').check()
   pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.quick-start').wait_for()
   def open_q(q):
-   nav(pg,'materials');pg.locator('[data-action=reset-filters]').click();pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
+   nav(pg,'materials');reset_filters(pg);pg.locator('[name=year]').select_option(str(q['year']));pg.locator('[name=season]').select_option(q['season']);pg.locator('[name=query]').fill(q['title']);pg.locator(f'[data-action=start][data-id="{q["id"]}"]').click();pg.locator('.choices').wait_for()
   def submit(q):
    pg.get_by_role('radio').nth(q['answer']).check();pg.locator('[data-action=submit]').click();pg.locator('#result').wait_for();s=state(pg);return next(a for a in s['attempts'] if a['id']==s['currentId'])
   for n,q in enumerate(qs,1):

@@ -44,7 +44,15 @@ try:
      else:pg.locator('input'+selector).fill(f['referenceAnswers'][0])
      pg.locator('[data-action=written-submit]'+selector).click();pg.locator('section.written-field'+selector).filter(has_text='自動判定：正解').wait_for()
    print('checked',n,flush=True)
-  pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for();open_offline(pg);pg.locator('[data-offline-save]').wait_for();pg.locator('[data-offline-select=all]').click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for()
+  pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for();open_offline(pg)
+  # Viewing all required figures can already have cached the complete set.
+  bulk=pg.locator('[data-offline-select=all]')
+  if bulk.is_enabled():
+   bulk.click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000)
+  assert bulk.inner_text()=='すべて保存済み'
+  assert pg.locator('[data-offline-row]').count()>0
+  assert pg.locator('[data-offline-row] .offline-status').evaluate_all('items=>items.every(el=>el.textContent==="保存済み")')
+  pg.locator('[data-offline-close]').click();ctx.set_offline(True);pg.reload();pg.locator('.study-entry').wait_for()
   open_written_case(pg,'fp2-202605-jafp-q16');pg.locator('.written-layout').wait_for();pg.wait_for_function('Array.from(document.querySelectorAll(".written-body img")).every(i=>i.complete&&i.naturalWidth>0)');assert pg.locator('.written-body img').count()==1
   pg.locator('#main .study-toolbar [data-view=home]').click();pg.locator('.study-entry').wait_for()
   open_written_case(pg,'fp2-202605-jafp-q04');pg.locator('input[data-written-key="item1--yield"]').fill('0.435');pg.reload();pg.locator('input[data-written-key="item1--yield"]').wait_for();assert pg.locator('input[data-written-key="item1--yield"]').input_value()=='0.435'

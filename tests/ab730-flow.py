@@ -1,5 +1,5 @@
 """Real AB-730 authored bank in the shared app: mixed choices, diagnosis, backup."""
-from browser_storage import assessment_action
+from browser_storage import reset_filters, assessment_action
 import json,os,shutil,tempfile,collections
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -24,7 +24,7 @@ with sync_playwright() as p:
  page.locator('.study-entrance').click();page.locator('[name=answer]').first.wait_for();a=current(page);assert a['qualificationId']=='ab730';q=a['questionSnapshot'];choose_correct(page,q);page.locator('[data-action=submit]').click();page.locator('#result-heading').wait_for();assert current(page)['status']=='correct'
  page.locator('[data-action=ask-ai]').click();prompt=page.locator('#ai-handoff-preview').input_value();assert q['stem'] in prompt and all(c['text'] in prompt for c in q['choices']) and 'Microsoft公式資料確認版' in prompt;page.locator('#ai-handoff-close').click()
  def open_q(q):
-  nav(page,'materials');page.locator('[data-action=reset-filters]').click();assert page.locator('[name=year],[name=season]').count()==0
+  nav(page,'materials');reset_filters(page);assert page.locator('[name=year],[name=season]').count()==0
   page.locator('[name=query]').fill(q['title']);button=page.locator(f'[data-action=start][data-id="{q["id"]}"]');assert button.count()==1,q['id'];button.click();page.locator('[name=answer]').first.wait_for();assert current(page)['questionId']==q['id']
  multis=[q for q in bank if q['type']=='multipleChoice']
  for i,q in enumerate(multis):
@@ -46,14 +46,14 @@ with sync_playwright() as p:
  page.set_viewport_size({'width':390,'height':844})
  counts=collections.Counter(s['attempt']['questionSnapshot']['topicId'] for s in r['slots']);assert set(counts.values())=={7,8} and len(counts)==4
  frozen=json.dumps(r['slots'],sort_keys=True)
- q=r['slots'][0]['attempt']['questionSnapshot'];first=(q.get('correctChoiceIds') or [q['correctChoiceId']])[0];page.locator(f'[name=diagnostic-answer][value="{first}"]').check();assessment_action(page, 'pause-diagnostic');page.reload();page.locator('.home-assessments [data-view=diagnostics]').click();page.locator('[data-action=resume-diagnostic]').first.click();page.locator('[name=diagnostic-answer]').first.wait_for();assert page.locator(f'[name=diagnostic-answer][value="{first}"]').is_checked();assert json.dumps(run(page)['slots'],sort_keys=True)==frozen
+ q=r['slots'][0]['attempt']['questionSnapshot'];first=(q.get('correctChoiceIds') or [q['correctChoiceId']])[0];page.locator(f'[name=diagnostic-answer][value="{first}"]').check();assessment_action(page, 'pause-diagnostic');page.locator('[data-action=resume-diagnostic]').first.wait_for();state(page);page.reload();page.locator('[data-action=resume-diagnostic]').first.click();page.locator('[name=diagnostic-answer]').first.wait_for();assert page.locator(f'[name=diagnostic-answer][value="{first}"]').is_checked();assert json.dumps(run(page)['slots'],sort_keys=True)==frozen
  for i in range(30):
   r=run(page);assert r['currentIndex']==i;q=r['slots'][i]['attempt']['questionSnapshot'];assert page.locator('[data-action=hint],[data-action=ask-ai],.hint-section,.result').count()==0
   choose_correct(page,q,'diagnostic-answer');page.locator('[data-action=submit-diagnostic]').click()
   if i<29:page.get_by_text(f'診断 {i+2} / 30問',exact=True).wait_for()
  page.get_by_role('heading',name='診断結果',exact=True).wait_for();assert run(page)['status']=='completed' and len(run(page)['responses'])==30;assert len(state(page)['attempts'])==ordinary
  # AI summary and portable backup preserve actual mixed-format question snapshots.
- nav(page,'home');page.locator('.planning-entry [data-view=planning]').click();open_plan_ai(page)
+ nav(page,'history');page.locator('#main [data-view=planning]').click();open_plan_ai(page);page.get_by_text('JSON・フォーマット',exact=True).click()
  with page.expect_download() as download:page.locator('[data-action=export-summary]').click()
  summary_path=artifacts/'summary.json';download.value.save_as(summary_path);summary=json.loads(summary_path.read_text());assert 'ab730' in json.dumps(summary) and 'diagnostic' in json.dumps(summary)
  open_data_management(page)

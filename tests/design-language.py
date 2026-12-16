@@ -27,13 +27,68 @@ try:
   b=p.chromium.launch(**opts);ctx=b.new_context(viewport={'width':390,'height':844});pg=ctx.new_page();errors=[];pg.on('pageerror',lambda e:errors.append(str(e)))
   pg.goto(BASE+'ap/?part=objective&entry=home');pg.locator('.quick-start').wait_for();a_start=style(pg.locator('.hero-start .primary'));a_secondary=style(pg.locator('.hero-start .secondary').first);pg.locator('.hero-start').screenshot(path=str(ART/'ap-home.png'))
   assert a_start['backgroundColor']=='rgb(255, 255, 255)' and a_start['color']=='rgb(20, 45, 78)';assert a_secondary['backgroundColor']=='rgb(32, 61, 97)' and a_secondary['color']=='rgb(255, 255, 255)'
-  nav(pg,'materials');pg.locator('[data-action=start]').first.click();pg.locator('.question-panel').wait_for();a_back=style(pg.locator('.study-back-button'));a_body=pg.locator('.question-stem').evaluate('e=>getComputedStyle(e).fontSize');a_choice=pg.locator('.choice-text').first.evaluate('e=>getComputedStyle(e).fontSize');a_submit=style(pg.locator('[data-action=submit]'));pg.locator('.question-panel').screenshot(path=str(ART/'ap-question.png'))
+  assert pg.locator('.entry-list>button').first.get_attribute('data-last-entry')=='true'
+  pg.locator('#settings-button').click()
+  reset=pg.locator('#text-reset');expect(reset).to_be_hidden()
+  pg.locator('#text-larger').click();expect(reset).to_be_visible()
+  for width in [320,390,1440]:
+   pg.set_viewport_size({'width':width,'height':844})
+   assert abs(reset.bounding_box()['y']-pg.locator('#text-smaller').bounding_box()['y'])<2
+   assert pg.locator('#settings-dialog').evaluate('d=>d.scrollWidth<=d.clientWidth')
+  reset.press('Enter');expect(reset).to_be_hidden();expect(pg.locator('#text-larger')).to_be_focused()
+  pg.set_viewport_size({'width':320,'height':600})
+  pg.locator('#data-management>summary').click()
+  pg.locator('#settings-dialog').evaluate('d=>d.scrollTop=d.scrollHeight')
+  expect(pg.get_by_role('button',name='設定を閉じる')).to_be_in_viewport()
+  pg.locator('[data-action=offline-open]').click()
+  bulk=pg.locator('[data-offline-select=all]')
+  bulk.click()
+  expect(bulk).to_have_text('選択を解除')
+  expect(pg.locator('[data-offline-save]')).to_be_enabled()
+  bulk.click()
+  expect(pg.locator('[data-offline-save]')).to_be_disabled()
+  pg.locator('.offline-selection > summary').click()
+  pg.locator('[data-offline-group]').last.check()
+  expect(pg.locator('[data-offline-save]')).to_be_in_viewport()
+  pg.locator('[data-offline-close]').click()
+  pg.set_viewport_size({'width':320,'height':844})
+  nav(pg,'topics')
+  assert pg.locator('.find-questions').bounding_box()['y']<pg.locator('.field-start').first.bounding_box()['y']
+  expect(pg.locator('.field-measure')).to_have_count(0)
+  pg.locator('.find-questions').press('Enter')
+  expect(pg.locator('#main h1')).to_have_text('問題を探す')
+  expect(pg.locator('[data-action=reset-filters]')).to_have_count(0)
+  pg.locator('[name=query]').fill('CPU')
+  expect(pg.locator('.catalog-row').first).to_be_visible()
+  pg.locator('[data-action=reset-filters]').click()
+  row=pg.locator('.catalog-row [data-action=start]').nth(15)
+  row.press('Enter');pg.locator('.question-panel').wait_for()
+  pg.get_by_role('button',name='検索結果に戻る').click();expect(row).to_be_focused();expect(row).to_be_in_viewport()
+  pg.set_viewport_size({'width':390,'height':844})
+  pg.locator('[data-action=start]').first.click();pg.locator('.question-panel').wait_for();a_back=style(pg.locator('.study-back-button'));a_body=pg.locator('.question-stem').evaluate('e=>getComputedStyle(e).fontSize');a_choice=pg.locator('.choice-text').first.evaluate('e=>getComputedStyle(e).fontSize');a_submit=style(pg.locator('[data-action=submit]'));pg.locator('.question-panel').screenshot(path=str(ART/'ap-question.png'))
   assert a_back['backgroundColor']=='rgb(232, 238, 247)' and a_submit['backgroundColor']=='rgb(8, 125, 121)'
   expect(pg.locator('.sidebar')).to_be_hidden();screenshot(pg,'ap-question-layout')
   pg.locator('.study-back-button').click();expect(pg.locator('.sidebar')).to_be_visible()
   pg.goto(BASE+'fp2/?part=jafp-practical&entry=home');pg.locator('.quick-start').wait_for();assert style(pg.locator('.hero-start .primary'))==a_start
   assert style(pg.locator('.hero-start .secondary').first)==a_secondary;assert pg.locator('.hero-start select').count()==0;screenshot(pg,'fp-home')
+  for width in [320,390,1440]:
+   pg.set_viewport_size({'width':width,'height':844})
+   assert pg.locator('#qualification-switch').evaluate('''el=>[...el.querySelectorAll('.qualification-name,.qualification-part')].every(s=>{
+     const r=s.getBoundingClientRect(),b=el.getBoundingClientRect();
+     return r.width>0&&r.left>=b.left&&r.right<=b.right&&s.scrollWidth<=s.clientWidth;
+   })''')
+  pg.set_viewport_size({'width':390,'height':844})
+  open_written_case(pg,'fp2-202605-jafp-q06')
+  expect(pg.locator('.case-heading h1')).to_have_text('2026年5月公表 · 問6')
+  expect(pg.locator('.case-meta')).not_to_contain_text('問6')
+  expect(pg.locator('.written-items h2')).to_have_text('翌年へ繰り越す譲渡損失')
+  expect(pg.locator('.numeric-answer')).to_contain_text('円')
+  expect(pg.locator('.case-prompt')).to_have_count(0)
+  open_written_case(pg,'fp2-202605-jafp-q02')
+  expect(pg.locator('.case-prompt')).to_contain_text('最も不適切')
   open_written_case(pg,'fp2-202605-jafp-q01');assert style(pg.locator('.study-back-button'))==a_back;assert pg.locator('.study-toolbar').evaluate('e=>e.firstElementChild.classList.contains("study-back-button")')
+  expect(pg.locator('.case-prompt')).to_have_count(0)
+  expect(pg.locator('.written-field h3')).to_have_count(4)
   assert pg.locator('.written-item-nav').count()==0;assert pg.locator('.written-body .question-stem').evaluate('e=>getComputedStyle(e).fontSize')==a_body;assert pg.locator('.choice-text').first.evaluate('e=>getComputedStyle(e).fontSize')==a_choice
   expect(pg.locator('.written-individual-actions button:visible')).to_have_count(0)
   expect(pg.locator('.written-items .button.primary:visible')).to_have_count(1)
@@ -54,7 +109,17 @@ try:
   assert second.locator('h3').inner_text() in pg.locator('#ai-handoff-preview').input_value()
   pg.locator('#ai-handoff-close').click()
   open_written_case(pg,'fp2-202605-jafp-q01',mode='exam');open_written_field_actions(pg);field=pg.locator('.written-field').first;field.locator('input').first.check();field.locator('[data-action=written-submit]').click();field.get_by_text('回答済み',exact=True).wait_for();assert field.locator('.badge.good,.badge.wrong,.badge.help,.correct-choice,.wrong-choice,.written-answer,[data-action=written-answer]').count()==0
-  pg.goto(BASE+'ap/?part=written&entry=home');pg.locator('.quick-start').wait_for();assert style(pg.locator('.hero-start .primary'))==a_start;open_written_case(pg,'ap-r07h-pm1');assert pg.locator('.written-item-nav [aria-current=step]').count()==1
+  pg.goto(BASE+'ap/?part=written&entry=home');pg.locator('.quick-start').wait_for();assert style(pg.locator('.hero-start .primary'))==a_start
+  pg.locator('[data-action=written-packs]').click()
+  expect(pg.locator('.case-pack-card').first).to_contain_text('2025年秋期')
+  pg.locator('.case-pack-card').first.click()
+  pg.locator('.case-options summary').click();pg.locator('[name=written-study-mode]').select_option('exam')
+  pg.locator('.case-options summary').click();expect(pg.locator('.case-current-mode')).to_contain_text('最後にまとめて')
+  open_written_case(pg,'ap-r07h-pm1');assert pg.locator('.written-item-nav [aria-current=step]').count()==1
+  expect(pg.locator('.case-prompt')).to_contain_text('片仮名12字以内で答えよ。')
+  expect(pg.locator('.written-items')).not_to_contain_text('片仮名で答える。')
+  expect(pg.locator('.written-count')).to_have_text('0 / 12字')
+  expect(pg.locator('.case-prompt + .written-field textarea')).to_be_visible()
   field=pg.locator('.written-field').first;answer=field.locator('textarea');assert pg.locator('.written-items .button.primary:not([disabled])').count()==0;answer.fill('デザイン検証用の回答');expect(field.locator('[data-action=written-submit]')).to_be_enabled();assert pg.locator('.written-items .button.primary:not([disabled])').count()==1;pg.reload();pg.locator('.written-layout').wait_for();assert pg.locator('textarea').first.input_value()=='デザイン検証用の回答'
   expect(pg.locator('#main')).not_to_contain_text('2000字')
   expect(field.locator('h3')).to_have_count(0)
@@ -73,6 +138,9 @@ try:
     pg.evaluate('(v)=>document.documentElement.style.setProperty("--study-text-scale",v)',str(scale/100));assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     pause=pg.locator('.study-back-button');assert pause.evaluate('e=>e.getBoundingClientRect().height')==24;assert pause.evaluate("e=>getComputedStyle(e,'::after').height")=='44px'
   pg.evaluate('document.documentElement.style.setProperty("--study-text-scale","1")')
+  open_written_case(pg,'ap-r06h-pm6',mode='exam')
+  expect(pg.locator('.written-items')).not_to_contain_text('従業員から部署への1対多')
+  expect(pg.locator('.written-field > p.muted')).to_have_count(0)
   open_written_case(pg,'ap-r07a-pm1',mode='exam')
   expect(pg.locator('.sidebar')).to_be_hidden()
   body=pg.locator('.written-body');items=pg.locator('.written-items');figure=body.locator('.question-figure img').first

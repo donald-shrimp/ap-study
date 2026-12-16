@@ -36,7 +36,7 @@ def wait_for_async(page, expression, timeout=10000):
 
 def nav(page, view):
     """Navigate through the three visible destinations and their real actions."""
-    page.locator('#main:not([inert]):not(:has(> .loading))').wait_for()
+    page.locator('#main:not([inert]):not([aria-busy=true]):not(:has(> .loading))').wait_for()
     if page.locator('#main > .written-layout, #main > .question-panel').count():
         back = page.locator('#main > .study-toolbar .study-back-button')
         if back.is_visible():
@@ -58,6 +58,12 @@ def nav(page, view):
         entry.click()
     else:
         page.locator(f'.sidebar [data-view={view}]').click()
+
+def reset_filters(page):
+    reset = page.locator('#catalog-results [data-action=reset-filters]')
+    if reset.is_visible():
+        reset.click()
+
 
 def open_plan_editor(page):
     editor = page.locator('#plan-editor')

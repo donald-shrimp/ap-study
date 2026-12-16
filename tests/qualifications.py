@@ -1,4 +1,4 @@
-from browser_storage import nav as action_nav, open_plan_editor, open_plan_ai
+from browser_storage import nav as action_nav, open_plan_editor
 """Real shared UI with two synthetic qualifications; fixtures are never published."""
 import hashlib
 import importlib.util
@@ -13,6 +13,13 @@ from playwright.sync_api import sync_playwright
 from browser_storage import wait_for_async, open_answer_history, state as saved_state, edit_material
 
 ROOT = Path(__file__).resolve().parents[1]
+
+def check_catalog(page,completed,total):
+    # Count results only on questions still present in this qualification.
+    action_nav(page,'materials')
+    rows=page.locator('#catalog-results .catalog-row')
+    assert rows.count()==total and rows.locator('.badge:is(.good,.wrong,.help)').count()==completed
+    action_nav(page,'history')
 
 def refresh_fixture_manifest(page,root):
     # Mutable manifests return cached data while the SW refreshes in the background.
@@ -74,15 +81,23 @@ with tempfile.TemporaryDirectory(prefix='hitomon-qualifications-') as directory:
             assert page.locator('.home-assessments,[data-action=cards-open]').count()==0
             page.locator('#qualification-switch').wait_for();assert page.locator('.brand-mark').count()==0;assert page.get_by_role('button',name='設定',exact=True).count()==1
             assert not any('/packs/' in r for r in requests)
-            page.locator('.sidebar [data-view=history]').click();page.locator('[data-reading-topic]').fill('第1章');page.locator('.sidebar [data-view=topics]').click()
+            page.locator('.sidebar [data-view=topics]').click()
             page.locator('[data-action=field-practice]').click();page.get_by_role('radio').last.wait_for()
             assert page.get_by_role('radio').count()==2
             assert any('/fixture-a/packs/' in r for r in requests) and not any('/fixture-b/packs/' in r for r in requests)
             page.get_by_role('button',name='ヒントを1つ見る',exact=True).click();page.get_by_role('radio').last.check();page.get_by_role('button',name='回答する',exact=True).click()
             assert page.locator('#result-heading').inner_text()=='ヒントで正解'
+            # Field notes become available after a first completed question.
+            action_nav(page,'history')
+            page.locator('.field-note-editor summary').click()
+            page.locator('[data-reading-topic]').fill('第1章')
+            saved_state(page)
+            open_answer_history(page)
+            page.locator('[data-action=resume]').click()
+            page.locator('#result-heading').wait_for()
             page.locator('#qualification-switch').click();page.get_by_role('heading',name='資格・科目を選ぶ').wait_for()
             assert page.locator('.qualification-option[aria-current=true]').inner_text().startswith('fixture-a')
-            page.locator('.qualification-option').filter(has_text='fixture-b').click();page.locator('.quick-start').wait_for();page.locator('.sidebar [data-view=history]').click();assert '解答済み 0 / 1問' in page.locator('.progress-counts').inner_text()
+            page.locator('.qualification-option').filter(has_text='fixture-b').click();page.locator('.quick-start').wait_for();check_catalog(page,0,1)
             assert page.locator('[data-mode=diagnostic],[data-view=diagnostics]').count()==0
             page.locator('.sidebar [data-view=home]').click();page.locator('.quick-start [data-action=entry-start][data-paper-mode=all]').click();page.get_by_role('radio').last.wait_for();assert page.get_by_role('radio').count()==5
             for i in range(4):page.locator('[data-action=hint]').click();assert page.locator('.hint-box').count()==i+1
@@ -100,23 +115,23 @@ with tempfile.TemporaryDirectory(prefix='hitomon-qualifications-') as directory:
             new['enrichment']='topic-guide'
             new['choiceReasons']=[]
             path.write_text(json.dumps([old,new]));fixtures.write_question_reviews(root,'fixture-a');builder.build(root);refresh_fixture_manifest(page,root)
-            page.reload();page.locator('#result-heading').wait_for();action_nav(page,'history');assert '解答済み 1 / 2問' in page.locator('.progress-counts').inner_text()
+            page.reload();page.locator('#result-heading').wait_for();check_catalog(page,1,2)
             action_nav(page,'materials');page.locator('[name=enriched]').check();assert page.locator('#catalog-results .row').count()==1;page.locator('[name=enriched]').uncheck();action_nav(page,'history');saved_state(page)
             # Change and then retire the question. The original answer stays graded
             # against its snapshot and remains readable after removal from the catalog.
             old['stem']='2＋2は幾つですか。';old['version']=2;old['correctChoiceId']='c0';old['summary']='2＋2＝4'
             cfg_path=root/'content/fixture-a/qualification.json';cfg=json.loads(cfg_path.read_text());cfg['topics'][0]['name']='改名した基礎';cfg_path.write_text(json.dumps(cfg))
-            path.write_text(json.dumps([old,new]));fixtures.write_question_reviews(root,'fixture-a');builder.build(root);refresh_fixture_manifest(page,root);page.reload();page.locator('.sidebar [data-view=history]').click();open_answer_history(page);page.locator('[data-action=resume]').click()
+            path.write_text(json.dumps([old,new]));fixtures.write_question_reviews(root,'fixture-a');builder.build(root);refresh_fixture_manifest(page,root);page.reload();action_nav(page,'history');open_answer_history(page);page.locator('[data-action=resume]').click()
             assert '2＋3' in page.locator('.question-stem').inner_text() and '正解：2' in ''.join(page.locator('.answer-selection').inner_text().split())
             action_nav(page,'history');assert page.locator('[data-reading-topic]').input_value()=='第1章'
             action_nav(page,'materials');edit_material(page,'same-question');page.locator('#editor-dialog').wait_for();page.locator('[name=summary]').fill('個人の解説');page.get_by_role('button',name='編集を保存する',exact=True).click()
             page.locator('.sidebar [data-view=home]').click();path.write_text(json.dumps([new]));fixtures.write_question_reviews(root,'fixture-a');builder.build(root);refresh_fixture_manifest(page,root)
-            page.reload();page.locator('.quick-start').wait_for();page.locator('.sidebar [data-view=history]').click();assert '解答済み 0 / 1問' in page.locator('.progress-counts').inner_text()
+            page.reload();page.locator('.quick-start').wait_for();check_catalog(page,0,1)
             page.locator('.sidebar [data-view=history]').click();assert page.locator('[data-action=start]').count()==0
             open_answer_history(page);page.locator('[data-action=resume]').click();assert page.locator('#result-heading').inner_text()=='ヒントで正解'
             page.locator('[data-action=next]').click();page.get_by_role('button',name='回答する',exact=True).wait_for();page.get_by_role('radio').last.wait_for();page.get_by_role('radio').last.check();page.get_by_role('button',name='回答する',exact=True).click();assert page.locator('#result-heading').inner_text()=='自力で正解'
             assert code_before=={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*.js')}
-            page.evaluate('document.documentElement.style.zoom="200%"');assert page.locator('.study-back-button').bounding_box()['height']>=44
+            page.evaluate('document.documentElement.style.zoom="200%"');assert page.locator('.finish-actions button').first.bounding_box()['height']>=44
             assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
             page.evaluate('document.documentElement.style.zoom=""')
             page.evaluate('navigator.serviceWorker.ready.then(()=>true)');page.wait_for_function('!!navigator.serviceWorker.controller')
@@ -132,7 +147,7 @@ with tempfile.TemporaryDirectory(prefix='hitomon-qualifications-') as directory:
             page.goto(url);page.get_by_role('heading',name='資格・科目を選ぶ').wait_for()
             page.goto(url+'fixture-a/');page.locator('#result-heading').wait_for()
             # A draft plan cannot disappear when switching qualifications.
-            action_nav(page,'home');page.locator('[data-view=planning]').click();page.locator('#plan-editor>summary').click()
+            action_nav(page,'history');page.locator('[data-view=planning]').click();open_plan_editor(page)
             page.locator('#exam-form input[type=date]').first.fill('2027-01-01')
             page.locator('#qualification-switch').click()
             assert '入力中の計画' in page.locator('#notice').inner_text()

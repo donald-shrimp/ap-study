@@ -1,4 +1,4 @@
-from browser_storage import edit_material, open_data_management
+from browser_storage import reset_filters, edit_material, open_data_management
 from browser_storage import nav as action_nav, open_plan_editor, open_plan_ai
 import json,os,shutil,tempfile,time
 from pathlib import Path
@@ -27,7 +27,7 @@ with sync_playwright() as p:
   return stored_state(page)
  def nav(view):action_nav(page,view)
  def open_q(id):
-  nav('materials');page.locator('[data-action=reset-filters]').click();q=by_id[id]
+  nav('materials');reset_filters(page);q=by_id[id]
   page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season']);page.locator('[name=query]').fill(q['title'])
   page.locator(f'[data-action=start][data-id="{id}"]').click();page.wait_for_function('document.querySelector("#main").getAttribute("aria-busy")!=="true"')
  def answer(index=None):
@@ -40,7 +40,7 @@ with sync_playwright() as p:
   page.locator(f'.study-entrance[data-paper-mode="{mode}"]').click();s=state();assert 'goal' not in s['session'] and s['session']['topic'] is None
   page.get_by_role('button',name='中断',exact=True).click()
  print('PASS three direct starts with one click',flush=True)
- nav('materials');assert page.locator('.page-heading .badge').inner_text()=='800問';assert page.locator('#catalog-results .row').count()==20
+ nav('materials');assert page.get_by_role('heading',name='問題を探す',exact=True).is_visible();assert page.locator('[data-action=reset-filters]').count()==0;assert page.locator('#catalog-results .row').count()==20
  page.locator('[name=year]').select_option('2022');page.locator('[name=season]').select_option('spring')
  assert page.locator('.catalog-count').inner_text().startswith('80問');page.get_by_role('button',name='次の20問').click();assert '21〜40' in page.locator('.catalog-count').inner_text()
  page.locator('[name=query]').fill('存在しない検索条件ABCXYZ');assert page.locator('#catalog-results .row').count()==0
@@ -49,7 +49,7 @@ with sync_playwright() as p:
  page.locator('[data-action=reset-filters]').click();assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f'{reviewed_count}問')
  print(f'PASS 800-question list / year-season filters / pagination / no results / OCR keyword search / {reviewed_count} reviewed',flush=True)
  for exam in complete_exams:
-  page.locator('[data-action=reset-filters]').click();q=by_id[f'{exam}-q1']
+  reset_filters(page);q=by_id[f'{exam}-q1']
   page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season'])
   assert page.locator('.catalog-count').inner_text().startswith('80問'),exam
  nav('topics');assert page.locator('.topic-card').count()==17
@@ -163,14 +163,14 @@ with sync_playwright() as p:
  else:
   assert pending_fixture['summary'] in page.locator('.result').inner_text();assert '個別の解答解説は未追加' not in page.locator('.result').inner_text();assert page.locator('.reason-list li').count()==4
  nav('review');assert page.locator(f'[data-action=review-start][data-id={pending_id}]').count()==1
- nav('materials');page.locator('[data-action=reset-filters]').click();page.locator('[name=year]').select_option(str(pending_fixture['year']));page.locator('[name=season]').select_option(pending_fixture['season']);page.locator('[name=query]').fill(pending_fixture['title']);edit_material(page,pending_id)
+ nav('materials');reset_filters(page);page.locator('[name=year]').select_option(str(pending_fixture['year']));page.locator('[name=season]').select_option(pending_fixture['season']);page.locator('[name=query]').fill(pending_fixture['title']);edit_material(page,pending_id)
  page.locator('[name=hint0]').fill('自分用メモ <script>alert(1)</script>');page.locator('[name=explanation]').fill('教科書 p.60 を確認');page.get_by_role('button',name='編集を保存する').click()
  # An old attempt keeps its original material after personal editing.
  nav('history');open_answer_history(page);old=next(a for a in state()['attempts'] if a['questionId']==pending_id);page.locator(f'[data-action=resume][data-id="{old["id"]}"]').click()
  assert old['materialSnapshot']['hints']==pending_fixture['hints'];assert '教科書 p.60 を確認' not in page.locator('.result').inner_text()
  assert ('個別の解答解説は未追加' in page.locator('.result').inner_text())==(pending_fixture['enrichment']=='topic-guide')
  open_q(pending_id);page.get_by_role('button',name='ヒントを1つ見る').click();assert '<script>alert(1)</script>' in page.locator('.hint-box').inner_text();assert page.locator('.hint-box script').count()==0
- nav('materials');page.locator('[data-action=reset-filters]').click();assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f"{reviewed_count+(pending_fixture['enrichment']=='topic-guide')}問");page.locator('[name=query]').fill(pending_fixture['title']);assert '自分で編集した教材' in page.locator('#catalog-results').inner_text();open_q(pending_id)
+ nav('materials');reset_filters(page);assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f"{reviewed_count+(pending_fixture['enrichment']=='topic-guide')}問");page.locator('[name=query]').fill(pending_fixture['title']);assert '自分で編集した教材' in page.locator('#catalog-results').inner_text();open_q(pending_id)
  print('PASS scanned source / official key / explanation status / retry / personal notes / immutable snapshot',flush=True)
  if page.locator('.original-question').count():
   page.locator('.original-question>summary').click()
