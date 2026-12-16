@@ -320,7 +320,7 @@ def check_desktop(browser, url):
         assert not errors, errors
 
 
-def check_fp_mobile(browser, url):
+def check_fp_split(browser, url):
     with browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True) as context:
         page = context.new_page()
         errors = []
@@ -372,11 +372,27 @@ def check_fp_mobile(browser, url):
         divider.press('Home')
         expect(body).to_be_hidden()
 
-        # Leaving the mobile layout must also undo a collapsed pane.
+        # Landscape and desktop share the same split, including a collapsed pane.
         page.set_viewport_size({'width': 1440, 'height': 960})
-        expect(page.locator('.written-divider')).to_be_hidden()
+        expect(divider).to_have_attribute('aria-orientation', 'vertical')
+        expect(body).to_be_hidden()
+        mouse_resize(page, divider, 560)
         expect(body).to_be_visible()
         expect(editor).to_have_value('12345')
+        desktop_ratio = layout_ratio(split)
+        assert .35 < desktop_ratio < .45
+        no_page_scroll(page)
+        page.reload()
+        expect(divider).to_be_visible()
+        assert abs(layout_ratio(split) - desktop_ratio) < .015
+        expect(editor).to_have_value('12345')
+        divider.press('End')
+        expect(answers).to_be_hidden()
+        divider.press('ArrowLeft')
+        expect(answers).to_be_visible()
+        mouse_resize(page, divider, -510)
+        expect(editor).to_have_value('12345')
+        page.screenshot(path=str(ART / 'fp-desktop.png'))
         page.set_viewport_size({'width': 390, 'height': 844})
         expect(divider).to_have_attribute('aria-orientation', 'horizontal')
         assert abs(layout_ratio(split) - ratio) < .025
@@ -399,7 +415,7 @@ try:
         with playwright.chromium.launch(executable_path=shutil.which('chromium')) as browser:
             check_desktop(browser, url)
             check_mobile(browser, url, input_protocol=True)
-            check_fp_mobile(browser, url)
+            check_fp_split(browser, url)
         if os.environ.get('HITOMON_SPLIT_WEBKIT') == '1':
             with playwright.webkit.launch() as browser:
                 check_mobile(browser, url, input_protocol=False)

@@ -31,7 +31,7 @@ try:
      image.scroll_into_view_if_needed();image.evaluate('(img)=>img.decode()');assert image.evaluate('(img)=>img.naturalWidth>0')
    for width in [320,390,1440]:
     pg.set_viewport_size({'width':width,'height':1000})
-    pg.locator('.written-divider').wait_for(state='visible' if width<=1000 else 'hidden')
+    pg.locator('.written-divider').wait_for()
     assert pg.locator('.written-body').is_visible() and pg.locator('.written-items').is_visible()
     assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(n,width)
     if n in [15,16,33,39] and width in [390,1440]:pg.screenshot(path=str(scratch/f'preview-q{n:02}-{width}.png'))
