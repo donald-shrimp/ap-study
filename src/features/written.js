@@ -1,3 +1,4 @@
+import {createSessionEdits} from '../storage/session-edits.js';
 import {feedbackForSlot} from '../domain/case-feedback.js';
 import {answerActionsHTML,topicButtonHTML,studyEntryButton,studyBackButton,aiQuestionButton} from '../ui/study-controls.js';
 import {caseBodyHTML} from '../ui/case-body.js';
@@ -55,8 +56,7 @@ function writtenPrompt(material,item){
 }
 
 export function createWrittenFeature({qualification,rootPath,content,getStore,onUpdate,onChanged,onNotice,getPlanViews,studyAllowed=()=>true,getTargetPart=()=>qualification.examParts.find(p=>p.unit==='cases')?.id,getOnline=()=>navigator.onLine,getSavedAssets=async()=>new Set()}){
- const pendingDrafts=new Map();let lastError='';
- let workspace,rows=[],cases=[],currentId=null,view='home',queue=Promise.resolve(),busy=false,aiKey=null,generation=0,draftDOM=false;
+ let workspace,rows=[],cases=[],currentId=null,view='home',busy=false,aiKey=null,generation=0;
  let activeIdentity=null,originalCases=new Map(),feedbackCases={};
  let available=null,contexts={},browsePackId=null,studyMode='learning';
  const explanationIndex=new Map((qualification.caseExplanations||[]).flatMap(pack=>pack.cases.map(entry=>[entry.caseId,{pack,entry}])));
@@ -93,12 +93,21 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  const partId=()=>getTargetPart(),part=()=>qualification.examParts.find(p=>p.id===partId());
  const partLabel=part()?.label||'記述',caseLabel=part()?.caseLabel||'大問',countLabel=part()?.countLabel||'題';
  const row=id=>rows.find(r=>r.id===id),allRuns=()=>rows.filter(r=>r.kind==='case').map(r=>r.payload),runs=()=>allRuns().filter(r=>r.examPartId===partId());
- const current=()=>{const r=pendingDrafts.get(currentId)||row(currentId)?.payload;return r?.examPartId===partId()?r:null;};
  const validate=(kind,value)=>{if(kind!=='case')throw Error('大問の保存形式を確認できません。');return validateCaseRun(value,qualification);};
+ const edits=createSessionEdits({
+  read:row, validate:run=>validate('case',run), persist,
+  same:(a,b)=>canonical(a)===canonical(b),
+  flushWrites:async()=>workspace?.flush()
+ });
+ const flush=edits.flush;
+ const current=()=>{
+  const run=edits.draft(currentId)||row(currentId)?.payload;
+  return run?.examPartId===partId()?run:null;
+ };
  const checkpointKey=(identity,examPartId=partId())=>`hitomon-v2:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
  let cpKey;
  function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
- async function bind({loadMaterial=true}={}){detachLayout();const token=++generation;await flush();await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
+ async function bind({loadMaterial=true}={}){detachLayout();await flush();const token=++generation;await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];
   feedbackCases=feedback;
   originalCases=new Map(materials.filter(c=>c.examPartId===partId()).map(c=>[c.id,c]));
   cases=[...originalCases.values()].map(c=>withAnswerSets(c,revisions[c.id]));await refreshAvailability();activeIdentity=identity;cpKey=checkpointKey(identity);let cp;try{cp=JSON.parse(localStorage.getItem(cpKey));}catch{}
@@ -117,9 +126,37 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    else view='study';
   }
  }
- async function persist(run,expected){const next=structuredClone(run),target=workspace,token=generation;const saved=await target.write('case',next.id,next,expected);if(token!==generation||target!==workspace)return;rows=rows.filter(r=>r.id!==saved.id).concat(saved);onChanged();return saved;}
- function edit(change,{render=true,remember=true}={}){const token=generation,id=currentId;const op=queue.catch(()=>{}).then(async()=>{if(token!==generation)return false;const r=row(id);if(!r)throw Error('大問の記録が見つかりません。');const previous=pendingDrafts.get(id),next=structuredClone(previous||r.payload);change(next);validate('case',next);if(canonical(next)===canonical(r.payload)){if(pendingDrafts.get(id)===previous)pendingDrafts.delete(id);draftDOM=pendingDrafts.size>0;if(render&&id===currentId)onUpdate();return true;}if(remember)pendingDrafts.set(id,next);await persist(next,r.localRevision);if(pendingDrafts.get(id)===(remember?next:previous))pendingDrafts.delete(id);lastError='';draftDOM=pendingDrafts.size>0;checkpoint();const retry=document.querySelector('.written-save-actions');if(retry&&!draftDOM)retry.hidden=true;if(render&&id===currentId)onUpdate();return true;});queue=op;op.catch(error=>{lastError=error.message;draftDOM=pendingDrafts.size>0;const retry=document.querySelector('.written-save-actions');if(retry&&id===currentId)retry.hidden=false;const conflict=document.querySelector('.written-conflict-controls');if(conflict&&row(id)?.conflict)conflict.innerHTML=conflictControls(row(id));if(remember)onNotice(error.message+' 入力を残しています。「保存を再試行」か、設定から書き出して保管してください。');});return op;}
- async function flush({allowUncommitted=false}={}){if(allowUncommitted){await queue.catch(()=>{});await workspace?.flush().catch(()=>{});return;}await queue;await workspace?.flush();if(pendingDrafts.size)throw Error(lastError||'大問の入力がまだ保存できていません。');}
+ async function persist(run,expected){
+  const target=workspace;
+  const saved=await target.write('case',run.id,structuredClone(run),expected);
+  if(target!==workspace)throw Error('保存先が変わりました。');
+  rows=rows.filter(r=>r.id!==saved.id).concat(saved);
+  onChanged();
+  return saved;
+ }
+ function edit(change,{render=true}={}){
+  const id=currentId,token=generation;
+  const operation=edits.edit(id,change).then(changed=>{
+   if(token!==generation)return false;
+   if(changed)checkpoint();
+   if(id===currentId){
+    const retry=document.querySelector('.written-save-actions');
+    if(retry)retry.hidden=!edits.draft(id);
+    if(render)onUpdate();
+   }
+   return true;
+  });
+  operation.catch(error=>{
+   if(token!==generation)return;
+   const retry=document.querySelector('.written-save-actions');
+   if(retry&&id===currentId)retry.hidden=!edits.draft(id);
+   const conflict=document.querySelector('.written-conflict-controls');
+   if(conflict&&id===currentId&&row(id)?.conflict)conflict.innerHTML=conflictControls(row(id));
+   const recovery=edits.draft(id)?' 入力を残しています。「保存を再試行」か、設定から書き出して保管してください。':'';
+   onNotice(error.message+recovery);
+  });
+  return operation;
+ }
  const conflictControls=r=>r?.conflict?`<section class="notice"><p>別端末の変更と重なっています。使う内容を選んでください。</p><div class="button-row"><button class="button secondary" data-action="written-remote" data-id="${esc(r.id)}">クラウドの内容を使う</button><button class="button secondary" data-action="written-fork" data-id="${esc(r.id)}">この端末の内容を別の取り組みとして保存</button></div></section>`:'';
  async function begin(id,mode,scope=null){await flush();const c=id?cases.find(c=>c.id===id)||current()?.material:cases.find(c=>c.id===candidates(scope)[0]?.id);if(!c)throw Error('大問教材が見つかりません。');if(!studyAllowed(c))throw Error('法令改正のある問題は除外中です。');await refreshAvailability();if(!usable(c))throw Error('この大問の図がまだ保存されていません。接続中に教材を保存してください。');const run=createCaseRun(c,{mode:mode||'learning'});await persist(run,0);currentId=run.id;resetReflection();contexts[run.id]=scope||newScope();view='study';aiKey=null;checkpoint();onUpdate();}
  function answerFormUpdate(run,itemId){
@@ -402,7 +439,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const meta=questionMetaHTML(topic,session,{className:'case-meta',extraHTML:`<span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span>`});
   return `${toolbar}
    <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(title)}</h1></div>${meta}</header>${legalContextHTML(c)}
-   <div class="written-conflict-controls">${conflictControls(row(run.id))}</div><div class="written-save-actions" ${pendingDrafts.has(run.id)?'':'hidden'}><button class="button secondary" data-action="written-retry">保存を再試行</button></div>
+   <div class="written-conflict-controls">${conflictControls(row(run.id))}</div><div class="written-save-actions" ${edits.draft(run.id)?'':'hidden'}><button class="button secondary" data-action="written-retry">保存を再試行</button></div>
    <div class="written-layout written-split" data-pane="split" data-run="${esc(run.id)}" data-online="${getOnline()}">
    <section class="panel written-body" tabindex="0" aria-label="共通本文" id="written-body"><h2 class="written-panel-title">問題文</h2><div class="question-stem rich-question">${commonBody(c,feedback)}</div>${originals(c)}</section>
    <div class="written-divider" role="separator" aria-label="本文と解答の表示割合" aria-controls="written-body" tabindex="0"></div>
@@ -452,7 +489,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const target=document.getElementById('written-ref-'+el.dataset.ref);
   if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
  }
- else if(action==='written-remote'){await flush({allowUncommitted:true});await workspace.resolve(el.dataset.id,false);pendingDrafts.delete(el.dataset.id);draftDOM=pendingDrafts.size>0;rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-fork'){await flush({allowUncommitted:true});const r=row(el.dataset.id),copy=structuredClone(pendingDrafts.get(r.id)||r.payload);copy.id='case--'+crypto.randomUUID();await persist(copy,0);if(contexts[r.id])contexts[copy.id]=structuredClone(contexts[r.id]);await workspace.resolve(r.id,false);pendingDrafts.delete(r.id);draftDOM=pendingDrafts.size>0;if(currentId===r.id)currentId=copy.id;checkpoint();rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-ai'){
+ else if(action==='written-remote'){await flush({allowUncommitted:true});await workspace.resolve(el.dataset.id,false);edits.discard(el.dataset.id);rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-fork'){await flush({allowUncommitted:true});const r=row(el.dataset.id),copy=structuredClone(edits.draft(r.id)||r.payload);copy.id='case--'+crypto.randomUUID();await persist(copy,0);if(contexts[r.id])contexts[copy.id]=structuredClone(contexts[r.id]);await workspace.resolve(r.id,false);edits.discard(r.id);if(currentId===r.id)currentId=copy.id;checkpoint();rows=await workspace.read();onChanged();onUpdate();}else if(action==='written-ai'){
   const fieldKey=key||document.querySelector('[name="written-ai-field"]')?.value,run=current();
   if(fieldKey&&run&&caseProgress(run).states.get(fieldKey)?.shown){aiKey=fieldKey;return {ai:true};}
  }}catch(error){onNotice(error.message);}finally{busy=false;}return true;}
@@ -489,7 +526,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const batch=document.querySelector('[data-action=written-check-item]');
   if(batch)batch.disabled=!document.querySelector('.written-items [data-action=written-submit]:not(:disabled)');
   const count=el.closest('label')?.querySelector('.written-count');if(count)count.textContent=`${[...value].length} / ${el.maxLength}字`;
-  draftDOM=true;edit(r=>{if(r.responses[key]?.value!==value)setCaseResponse(r,key,value);},{render:false});return true;
+  edit(r=>{if(r.responses[key]?.value!==value)setCaseResponse(r,key,value);},{render:false});return true;
  }
  function renderInto(main){
   detachLayout();
@@ -521,9 +558,9 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   }
  }
  function backupContexts(){const all={};if(activeIdentity)for(const p of qualification.examParts.filter(p=>p.unit==='cases')){try{Object.assign(all,JSON.parse(localStorage.getItem(checkpointKey(activeIdentity,p.id)))?.contexts||{});}catch{}}Object.assign(all,contexts);return Object.fromEntries(Object.entries(all).filter(([id,s])=>allRuns().some(r=>r.id===id&&r.examPartId===s?.examPartId)&&validCaseScope(s,qualification,catalog())));}
- function backup(){return {format:'hitomon-case-backup',version:2,qualificationId:qualification.id,runs:allRuns().map(r=>pendingDrafts.get(r.id)||r),studyContexts:structuredClone(backupContexts()),activeRunId:currentId};}
+ function backup(){return {format:'hitomon-case-backup',version:2,qualificationId:qualification.id,runs:allRuns().map(r=>edits.draft(r.id)||r),studyContexts:structuredClone(backupContexts()),activeRunId:currentId};}
  function validateBackup(value){if(value===undefined)return;if(value.format!=='hitomon-case-backup'||value.version!==2||value.qualificationId!==qualification.id||!Array.isArray(value.runs)||value.runs.length>10000||new Set(value.runs.map(r=>r.id)).size!==value.runs.length)throw Error('大問のバックアップを確認できません。');if(value.activeRunId!=null&&!value.runs.some(r=>r.id===value.activeRunId))throw Error('再開する記録のバックアップを確認できません。');if(value.studyContexts!==undefined&&(!value.studyContexts||typeof value.studyContexts!=='object'||Array.isArray(value.studyContexts)||Object.keys(value.studyContexts).length>10000||Object.entries(value.studyContexts).some(([id,s])=>!value.runs.some(r=>r.id===id&&r.examPartId===s.examPartId)||!validCaseScope(s,qualification,catalog()))))throw Error('出題範囲のバックアップを確認できません。');for(const r of value.runs){validate('case',r);if(row(r.id)&&canonical(row(r.id).payload)!==canonical(r))throw Error('同じIDの異なる大問記録があります。');}}
  async function guestRuns(){const identity=await getStore().identity(),guest=createWorkspaceStore({...identity,owner:'guest:'+identity.deviceId,rootPath,namespaceName:'written',validate});try{const found=await guest.read();if(guest.error())throw guest.error();return found.map(r=>r.payload);}finally{await guest.close();}}
  async function restoreBackup(value){validateBackup(value);if(!value)return;for(const r of value.runs)if(!row(r.id))await persist(r,0);for(const [id,s] of Object.entries(value.studyContexts||{})){if(s.examPartId===partId())contexts[id]=s;else if(activeIdentity){const key=checkpointKey(activeIdentity,s.examPartId);let cp={};try{cp=JSON.parse(localStorage.getItem(key))||{};}catch{}cp.contexts={...cp.contexts,[id]:s};localStorage.setItem(key,JSON.stringify(cp));}}if(value.activeRunId&&runs().some(r=>r.id===value.activeRunId))currentId=value.activeRunId;checkpoint();}
- return {refreshAvailability,guestRuns,trackPageScroll,bind,flush,renderInto,action,input,restoreDOM,current,runs,allRuns,setView,view:()=>view,isBusy:()=>busy,hasUnsaved:()=>draftDOM,store:()=>workspace,backup,validateBackup,restoreBackup,onRows:async()=>{try{await flush();const before=current()?.progress,latest=await workspace.read();rows=latest;const conflict=document.querySelector('.written-conflict-controls');if(conflict)conflict.innerHTML=conflictControls(row(currentId));if(before&&current())current().progress={...current().progress,currentItemId:before.currentItemId,pane:before.pane,bodyScroll:before.bodyScroll,questionScroll:before.questionScroll};/* remote cursor doesn't change foreground item/view; don't rerender active input */if(!document.activeElement?.matches('[data-written-key]'))onUpdate();}catch(error){onNotice(error.message);}},aiSnapshot:()=>{const run=current(),r=run?.responses[aiKey];if(!run||!r||!caseProgress(run).states.get(aiKey)?.shown)return null;const slot=caseFields(run.material).find(entry=>entry.key===aiKey);return {question:run.material,attempt:{status:'revealed',fieldKey:aiKey,response:structuredClone(r),feedback:feedbackForSlot(slot,feedbackForRun(run)),selfAssessment:run.evaluations[aiKey]?.source!=='automatic'}};}};
+ return {refreshAvailability,guestRuns,trackPageScroll,bind,flush,renderInto,action,input,restoreDOM,current,runs,allRuns,setView,view:()=>view,isBusy:()=>busy,hasUnsaved:edits.hasUnsaved,store:()=>workspace,backup,validateBackup,restoreBackup,onRows:async()=>{try{await flush();const before=current()?.progress,latest=await workspace.read();rows=latest;const conflict=document.querySelector('.written-conflict-controls');if(conflict)conflict.innerHTML=conflictControls(row(currentId));if(before&&current())current().progress={...current().progress,currentItemId:before.currentItemId,pane:before.pane,bodyScroll:before.bodyScroll,questionScroll:before.questionScroll};/* remote cursor doesn't change foreground item/view; don't rerender active input */if(!document.activeElement?.matches('[data-written-key]'))onUpdate();}catch(error){onNotice(error.message);}},aiSnapshot:()=>{const run=current(),r=run?.responses[aiKey];if(!run||!r||!caseProgress(run).states.get(aiKey)?.shown)return null;const slot=caseFields(run.material).find(entry=>entry.key===aiKey);return {question:run.material,attempt:{status:'revealed',fieldKey:aiKey,response:structuredClone(r),feedback:feedbackForSlot(slot,feedbackForRun(run)),selfAssessment:run.evaluations[aiKey]?.source!=='automatic'}};}};
 }

@@ -13,6 +13,7 @@ const CORE = [
   'src/ui/written-text-grid.js',
   'src/domain/decimal-answer.js','src/domain/legal-context.js','src/ui/legal-context.js',
   'src/domain/study-queue.js','src/domain/offline-assets.js','src/features/offline.js','src/features/offline-store.js',
+  'src/storage/session-edits.js',
   'src/storage/sync-cursor.js',
   'src/v2/records.js', 'src/v2/resources.js', 'src/domain/case-study.js', 'src/domain/case-answer-set.js', 'src/domain/case-field.js', 'src/domain/case-feedback.js', 'src/domain/answer-grading.js', 'src/features/written.js', 'src/ui/written-split.js',
   'src/domain/sync-status.js', 'src/ui/sync-status.js', 'src/domain/guest-import.js', 'src/ui/plan-conflict.js', 'src/content/errors.js',
