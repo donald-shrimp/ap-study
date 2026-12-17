@@ -1,3 +1,4 @@
+import {updateChoiceSelection} from './ui/choice-group.js';
 import {qualificationSyncLabels} from './domain/sync-status.js';
 import {legalStudyAllowed} from './domain/legal-context.js';
 import {requiredQuestionAssets} from './domain/offline-assets.js';
@@ -46,7 +47,7 @@ let fieldPartId=null,topicPartId=null,reviewTopicId=null,reviewPartId=null,displ
 let questionIndex = new Map(), progress = createProgress([]);
 let catalog = {year:'', season:'', topic:'', query:'', enriched:false, page:1};
 const PAGE_SIZE=20;
-const examLabel=q=>esc(q.packLabel || `${q.year}年 ${qualification.seasonLabels?.[q.season] || q.season}`);
+const examLabel=q=>q.packLabel || `${q.year}年 ${qualification.seasonLabels?.[q.season] || q.season}`;
 let base = [], state = makeState(), storageOK = true, corruptRaw = null, editId = null;
 const main = $('#main');
 const appearanceKey=`hitomon-${appRoot.pathname}appearance`;
@@ -410,7 +411,9 @@ main.addEventListener('toggle',e=>planner?.toggle(e.target),true);
 main.addEventListener('focusin',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.focus(topic.id);});
 main.addEventListener('focusout',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.blur(topic.id);});
 main.addEventListener('compositionend',e=>{if(isWritten())written?.input(e.target);});
-main.addEventListener('input',e=>{if(isWritten()&&(e.isComposing||written?.input(e.target)))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
+main.addEventListener('input',e=>{
+ updateChoiceSelection(e.target);
+ if(isWritten()&&(e.isComposing||written?.input(e.target)))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
 main.addEventListener('change',async e=>{
   if(e.target.id==='import-cards'){try{await cards.importFile(e.target.files[0]);}catch(error){notice(error.message+' 現在の記録は変更していません。');}finally{e.target.value='';}return;}
   if(await cards?.change(e.target))return;
@@ -420,7 +423,7 @@ main.addEventListener('change',async e=>{
   if(await planner?.change(e.target))return;
   if(e.target.closest('#catalog-form'))return;
   const a=current();if(!a||complete(a))return;
-  if(e.target.name==='answer') {if(isMultiple(a.questionSnapshot))toggleChoice(a,a.questionSnapshot.choices[Number(e.target.value)].id,e.target.checked);else selectAnswer(a,Number(e.target.value),question(a.questionId));document.querySelectorAll('.choice').forEach(l=>l.classList.toggle('selected',$('input',l).checked)); $('[data-action="submit"]').disabled=!canSubmit(a);}
+  if(e.target.name==='answer') {if(isMultiple(a.questionSnapshot))toggleChoice(a,a.questionSnapshot.choices[Number(e.target.value)].id,e.target.checked);else selectAnswer(a,Number(e.target.value),question(a.questionId));$('[data-action="submit"]').disabled=!canSubmit(a);}
   else if(e.target.id==='confidence') a.confidence=e.target.checked;
   a.updatedAt=now();save();
 });

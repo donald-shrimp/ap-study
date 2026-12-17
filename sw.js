@@ -1,11 +1,14 @@
 // Bump the release and the matching URLs in index.html/app.js when changing the shell.
-const RELEASE = '20261217-shared-split';
+const RELEASE = '20261217-study-components';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = `hitomon-${ROOT.pathname}`;
 const SHELL_CACHE = `${PREFIX}shell-${RELEASE}`;
 const IMAGE_CACHE = `${PREFIX}images`;
 const CONTENT_CACHE = `${PREFIX}content`;
 const CORE = [
+  'src/ui/choice-group.js',
+  'src/ui/study-panels.js',
+  'src/ui/written-field.js',
   'src/ui/written-text-grid.js',
   'src/domain/decimal-answer.js','src/domain/legal-context.js','src/ui/legal-context.js',
   'src/domain/study-queue.js','src/domain/offline-assets.js','src/features/offline.js','src/features/offline-store.js',

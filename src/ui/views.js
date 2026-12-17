@@ -1,7 +1,7 @@
-import {studyEntryButton,studyBackButton,aiQuestionButton} from './study-controls.js';
+import {studyHomeHTML,historyHeadingHTML,emptyHistoryHTML,studyToolbarHTML,questionPanelHTML,explanationHTML,answerResultHTML} from './study-panels.js';
+import {controlAttributes,answerActionsHTML,topicButtonHTML,studyEntryButton,studyBackButton,aiQuestionButton} from './study-controls.js';
 import {legalContextHTML} from './legal-context.js';
-import {isMultiple,chosenIds,correctIds,matchesChoiceAnswer,answerLabels,selectionInstruction,canSubmit} from '../domain/question-format.js';
-import {questionTextHTML} from './question-text.js';
+import {chosenIds,correctIds,matchesChoiceAnswer,answerLabels,canSubmit} from '../domain/question-format.js';
 import {inlineTextHTML} from './inline-text.js';
 import {learningTrendHTML} from './learning-trend.js';
 import {imageZoomCue} from './image-zoom.js';
@@ -24,13 +24,18 @@ export function createViews(context) {
  const timeZone=workspaceViews?.timeZone||qualification.timeZone||'Asia/Tokyo',at=now(),todayKey=dateInZone(at,timeZone),completed=state.attempts.filter(a=>complete(a)&&Date.parse(a.completedAt)<=Date.parse(at));
 function badge(a) { return `<span class="badge ${a.status==='correct'?'good':a.status==='incorrect'?'wrong':complete(a)?'help':''}">${labels[a.status]}</span>`; }
 function rowHTML(q, info, action = 'start', label='解く') {
-  return `<div class="row"><div><p class="row-title">${esc(q.title)}</p><p class="row-meta">${examLabel(q)} · 問${q.number} · ${esc(q.topic)}</p>${state.settings.paperMode==='paperless'?`<p class="small muted">${esc(contextLabel(q))}</p>`:''}${info?badge(info.a):''}</div><div class="row-actions"><button class="button secondary" data-action="${action}" data-id="${q.id}">${label}</button></div></div>`;
+  return `<div class="row"><div><p class="row-title">${esc(q.title)}</p><p class="row-meta">${esc(examLabel(q))} · 問${q.number} · ${esc(q.topic)}</p>${state.settings.paperMode==='paperless'?`<p class="small muted">${esc(contextLabel(q))}</p>`:''}${info?badge(info.a):''}</div><div class="row-actions"><button class="button secondary" data-action="${action}" data-id="${q.id}">${label}</button></div></div>`;
 }
 function paperModeHTML(){return qualification.studyContext?`<div class="study-mode" role="group" aria-label="出題する問題">${[['paperless','身軽に'],['desk','書いて考える'],['all','おまかせ']].map(([mode,label])=>`<button class="button secondary" data-action="paper-mode" data-mode="${mode}" aria-pressed="${state.settings.paperMode===mode}">${label}</button>`).join('')}</div>`:'';}
 function partSelector(name,value){const parts=examPartsFor(qualification).filter(p=>p.practiceAvailable);return parts.length>1?`<label class="field-part">対象パート <select name="${name}"><option value="">全パート</option>${parts.map(p=>`<option value="${esc(p.id)}" ${value===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}</select></label>`:'';}
 function fieldButtonData(row,mode,part){
  const action=fieldAction(row.topicId,part,mode);
- return {action,attributes:`data-action="field-practice" data-topic="${esc(row.label)}" data-topic-id="${esc(row.topicId)}" data-part-id="${esc(part||'')}" data-paper-mode="${mode}" data-id="${esc(action.questionId||'')}" data-resume-id="${esc(action.kind==='resume'?action.attemptId:'')}" ${action.kind==='unavailable'?'disabled':''}`};
+ return {action,attributes:{
+  'data-action':'field-practice','data-topic':row.label,'data-topic-id':row.topicId,
+  'data-part-id':part||'','data-paper-mode':mode,'data-id':action.questionId||'',
+  'data-resume-id':action.kind==='resume'?action.attemptId:'',
+  disabled:action.kind==='unavailable'?'':undefined
+ }};
 }
 function homeHTML() {
  const names={paperless:'身軽に1問',desk:'書いて考える1問',all:'おまかせで1問'};
@@ -41,12 +46,16 @@ function homeHTML() {
  const diagnosticEntry=workspaceViews?.diagnosticEntry()||{view:'diagnostics',label:'診断を受ける'};
  const planRecommendation=recommendation?.kind==='question',paperMode=state.settings.lastEntry,reviews=reviewQuestions();
  const due=homeFields.rows.find(row=>reviews.some(({q,info})=>q.topicId===row.topicId&&info.isDue)&&fieldAction(row.topicId,null,paperMode).kind!=='unavailable');
- const suggestion=due&&!planRecommendation?`<button class="button secondary" ${fieldButtonData(due,paperMode,null).attributes}>${esc(due.label)}を解く</button>`:'';
+ const suggestion=due&&!planRecommendation?`<button class="button secondary" ${controlAttributes(fieldButtonData(due,paperMode,null).attributes)}>${esc(due.label)}を解く</button>`:'';
  const planCard=workspaceViews?.homeSupportHTML({nextTopic:planRecommendation?question(recommendation.questionId)?.topic:null,planRecommendation,paperMode,suggestion});
- return `<div class="home-core"><section class="panel quick-start-panel hero-start"><h1 class="entry-heading">とりあえずはじめる</h1><div class="quick-start entry-list">${entrances}${studyEntryButton({label:'分野を選んで1問',field:true,attributes:{'data-view':'topics','data-paper-mode':state.settings.lastEntry}})}</div>${Object.values(entryActions).every(a=>a.kind==='unavailable')?`<p class="small start-note">${esc(nextAction.reason)}</p>`:''}</section>
- ${diagnosticsAvailable||mocksAvailable?`<div class="home-assessments" role="group" aria-label="診断と模試">${diagnosticsAvailable?`<button class="button assessment-card" data-view="diagnostics"><span class="assessment-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-8M22 20H2"/></svg><span>実力診断</span></span><span class="assessment-detail"><span>${esc(diagnosticEntry.label)}</span><span class="assessment-arrow" aria-hidden="true">→</span></span></button>`:''}${mocksAvailable?`<button class="button assessment-card" data-view="mocks"><span class="assessment-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4M9 2h6v5H9zM8 12h8M8 16h5"/></svg><span>模試</span></span><span class="assessment-detail"><span>${qualification.mockSets?.count?esc(mockDescription):'記録・続きから'}</span><span class="assessment-arrow" aria-hidden="true">→</span></span></button>`:''}</div>`:''}
+ const topicsEntry=studyEntryButton({label:'分野を選んで1問',field:true,attributes:{'data-view':'topics','data-paper-mode':state.settings.lastEntry}});
+ return studyHomeHTML({
+  entriesHTML:entrances+topicsEntry,
+  note:Object.values(entryActions).every(a=>a.kind==='unavailable')?nextAction.reason:'',
+  contentHTML:`${diagnosticsAvailable||mocksAvailable?`<div class="home-assessments" role="group" aria-label="診断と模試">${diagnosticsAvailable?`<button class="button assessment-card" data-view="diagnostics"><span class="assessment-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-8M22 20H2"/></svg><span>実力診断</span></span><span class="assessment-detail"><span>${esc(diagnosticEntry.label)}</span><span class="assessment-arrow" aria-hidden="true">→</span></span></button>`:''}${mocksAvailable?`<button class="button assessment-card" data-view="mocks"><span class="assessment-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4M9 2h6v5H9zM8 12h8M8 16h5"/></svg><span>模試</span></span><span class="assessment-detail"><span>${qualification.mockSets?.count?esc(mockDescription):'記録・続きから'}</span><span class="assessment-arrow" aria-hidden="true">→</span></span></button>`:''}</div>`:''}
  <section class="home-shortcuts" aria-label="単語帳・解き直し"><div class="button-row">${cardsEnabled&&qualification.flashcards?.count?'<button class="button secondary" data-action="cards-open">単語帳</button>':''}<button class="button secondary" data-view="review">解き直し</button></div></section>
- ${planCard||suggestion}</div>`;
+ ${planCard||suggestion}`
+ });
 }
 function topicsHTML() {
  const byId=new Map(homeFields.rows.map(row=>[row.topicId,row]));
@@ -54,19 +63,22 @@ function topicsHTML() {
  ${paperModeHTML()}${partSelector('topic-part',topicPartId)}${homeFields.rows.some(row=>row.total)?`<p class="small muted field-scope">直近${homeFields.days}日の記録</p>`:''}
  <div class="field-list">${qualification.topics.map(t=>{
   const row=byId.get(t.id),{action,attributes}=fieldButtonData(row,state.settings.paperMode,topicPartId),note=readNote(t.name);
-  return `<section class="topic-card" id="field-${esc(t.id)}"><button class="field-start" ${attributes} aria-label="${esc(t.name)}を${action.kind==='resume'?'再開':'開始'}"><span class="field-copy"><span class="field-title"><strong>${esc(t.name)}</strong></span>${row.focus?'<span class="field-focus-tag">計画の重点</span>':''}${compactFieldProgress(row)}${note.trim()?`<span class="field-note">教科書：${esc(note)}</span>`:''}${action.kind==='unavailable'?`<span class="small muted field-unavailable">${onlineLabel(action.reason)}</span>`:''}</span><span class="field-direction">${action.kind==='resume'?'<span class="field-resume-label">続きから</span>':''}<span class="field-arrow" aria-hidden="true">→</span></span></button></section>`;
+  const resume=action.kind==='resume';
+  const detailsHTML=`${row.focus?'<span class="field-focus-tag">計画の重点</span>':''}${compactFieldProgress(row)}${note.trim()?`<span class="field-note">教科書：${esc(note)}</span>`:''}${action.kind==='unavailable'?`<span class="small muted field-unavailable">${onlineLabel(action.reason)}</span>`:''}`;
+  const button=topicButtonHTML({title:t.name,attributes,detailsHTML,resume,ariaLabel:t.name+'を'+(resume?'再開':'開始')});
+  return `<section class="topic-card" id="field-${esc(t.id)}">${button}</section>`;
  }).join('')}</div><div class="button-row field-links"><button class="button quiet" data-view="history">詳しい分野の記録 →</button></div>`;
 }
 function onlineLabel(reason){return reason?.includes('保存済み')?'保存済みの問題なし':'この条件の候補なし';}
 function fieldRecordsHTML(){
  const data=fieldData,summary=summarizeFields(data),byId=new Map(data.rows.map(row=>[row.topicId,row])),reviews=reviewQuestions();
- return `<div class="page-heading heading-row"><h1>学習記録</h1><button class="button quiet" data-view="topics">分野を選ぶ →</button></div>${assessmentLinksHTML()}
+ return `${historyHeadingHTML('学習記録',{topics:true})}${assessmentLinksHTML()}
  ${partSelector('field-part',fieldPartId)}<section class="panel overall-accuracy" aria-label="全分野の自力正答率"><h2>自力正答率 <span>· 直近${data.days}日</span></h2><p class="overall-rate">${summary.rate===null?'未確認':`${Math.round(summary.rate*100)}<small>%</small>`}</p><p class="overall-count">${summary.total}問に取り組み · 自力正解 ${summary.correct}問</p></section>${completed.length?motivationHTML():''}${context.trendData&&(context.trendData.topicId||context.trendData.points.filter(point=>point.total).length>1)?`<details class="record-trend" ${context.trendPointDate||context.trendData.topicId?'open':''}><summary>正答率の推移</summary>${learningTrendHTML({data:context.trendData,qualification,date:context.trendPointDate})}</details>`:''}
  <div class="button-row record-tools"><button class="button secondary" data-view="review">解き直し</button><button class="button secondary" data-view="planning">学習計画</button></div>
  <h2 class="field-record-heading">分野別の記録</h2><p class="small muted field-scope">直近${data.days}日 · 問題ごとの最後の完了記録</p>${fieldLegend(false)}<section class="panel field-records">${qualification.topics.map(t=>{
   const row=byId.get(t.id),part=fieldPartId,{action,attributes}=fieldButtonData(row,state.settings.lastEntry,part),count=reviews.filter(x=>x.q.topicId===t.id&&(!part||x.q.examPartId===part)).length;
   const note=readNote(t.name),conflict=context.noteConflictHTML?.(t.id)||'';
-  return `<section class="field-record" id="record-field-${esc(t.id)}"><div class="heading-row"><h3>${esc(t.name)}</h3>${count&&action.kind!=='resume'?`<button class="button quiet field-review" data-action="field-review" data-topic-id="${esc(t.id)}" data-part-id="${esc(part||'')}">解き直す · ${count}問</button>`:`<button class="button quiet" ${attributes}>${action.kind==='resume'?'続きから':'学習する'} →</button>`}</div>${row.focus?'<span class="field-focus-tag">計画の重点</span>':''}${row.total?fieldBar(row):''}<details class="field-note-editor" ${conflict?'open':''}><summary>${note.trim()?esc(note):'教科書メモ'}</summary><input class="field-note-input" type="text" maxlength="200" data-reading-topic="${esc(t.name)}" aria-label="${esc(t.name)}の教科書メモ" placeholder="ページや読んだ範囲" value="${esc(note)}"><div id="note-conflict-${esc(t.id)}">${conflict}</div></details></section>`;
+  return `<section class="field-record" id="record-field-${esc(t.id)}"><div class="heading-row"><h3>${esc(t.name)}</h3>${count&&action.kind!=='resume'?`<button class="button quiet field-review" data-action="field-review" data-topic-id="${esc(t.id)}" data-part-id="${esc(part||'')}">解き直す · ${count}問</button>`:`<button class="button quiet" ${controlAttributes(attributes)}>${action.kind==='resume'?'続きから':'学習する'} →</button>`}</div>${row.focus?'<span class="field-focus-tag">計画の重点</span>':''}${row.total?fieldBar(row):''}<details class="field-note-editor" ${conflict?'open':''}><summary>${note.trim()?esc(note):'教科書メモ'}</summary><input class="field-note-input" type="text" maxlength="200" data-reading-topic="${esc(t.name)}" aria-label="${esc(t.name)}の教科書メモ" placeholder="ページや読んだ範囲" value="${esc(note)}"><div id="note-conflict-${esc(t.id)}">${conflict}</div></details></section>`;
  }).join('')}</section><details class="page-note"><summary>グラフの数え方</summary><p>通常：直近28日の問題ごとの最後の完了記録。自力正解÷（自力・ヒント付き正解・不正解・解答閲覧）。途中・診断・未来の記録は含みません。未確認は0%ではありません。記録少なめは10問未満の目印です。推移は直近6週の各時点で同じ28日間の集計を行います。解答後のヒント閲覧で結果は変わりません。割合だけで習熟・合格は判断しません。</p></details>`;
 }
 function progressFeedbackHTML(a) { const message=improvement(a);return message?`<p class="progress-feedback">${esc(message)}</p>`:''; }
@@ -83,12 +95,20 @@ function studyHTML() {
   const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const answered=complete(a);
   const scope=state.session.intent==='review'?'解き直し':state.session.topic?'分野別':state.session.topicIds?.length?'計画の重点':'';
   const progress=state.session.intent==='direct'?returnButton():`<p class="page-note">${scope?scope+' · ':''}${sessionCount()+1}問目</p>`;
-  return `${answered?'':`<div class="study-toolbar">${studyBackButton({action:'pause'})}${progress}</div>`}<article class="panel question-panel"><div class="question-meta"><span class="badge">${esc(q.topic)}</span><span>${examLabel(q)} · 問${q.number}</span></div>${a.readingNote?`<p class="reading-context small">読んだ範囲：${esc(a.readingNote)}</p>`:''}<h1 class="sr-only">${esc(q.title)}</h1>${legalContextHTML(q)}${q.stem?`<div class="question-stem rich-question">${questionTextHTML(q.stem)}</div>`:sourceImagesHTML(q)}
-  ${q.image?`<figure class="question-figure"><a class="figure-link image-zoom-target" href="${esc(q.image)}" target="_blank" rel="noopener" aria-label="問題の図を拡大（別タブで開く）"><img src="${esc(q.image)}" alt="${esc(q.imageAlt)}">${imageZoomCue}</a></figure>`:''}
-  <fieldset class="choices"><legend class="${!answered&&!isMultiple(q)?'sr-only':''}">${answered?'選択と正解':selectionInstruction(q)}</legend>${q.choices.map((c,i)=>`<label class="choice ${chosenIds(a).includes(c.id)?'selected':''} ${answered&&correctIds(q).includes(c.id)?'correct-choice':''} ${answered&&chosenIds(a).includes(c.id)&&!correctIds(q).includes(c.id)?'wrong-choice':''}"><input type="${isMultiple(q)?'checkbox':'radio'}" name="answer" value="${i}" ${chosenIds(a).includes(c.id)?'checked':''} ${answered?'disabled':''}><span class="choice-code">${esc(c.label)}</span>${q.choicePresentation!=='codes'&&(c.text||c.image)?`<div class="choice-text rich-question">${c.image?`<img src="${esc(c.image)}" alt="選択肢${esc(c.label)}の図">`:''}${questionTextHTML(c.text)}</div>`:''}${answered&&correctIds(q).includes(c.id)?'<span class="sr-only">（正解）</span>':''}${answered&&chosenIds(a).includes(c.id)?'<span class="sr-only">（あなたの回答）</span>':''}</label>`).join('')}</fieldset>
-  ${!answered?`<label class="confidence"><input id="confidence" type="checkbox" ${a.confidence?'checked':''}>自信なし（正解でも解き直す）</label>`:''}
-  ${answered?resultHTML(q,a):hintsHTML(q,a,false)+`<div class="answer-actions"><button class="button primary" data-action="submit" ${canSubmit(a)?'':'disabled'}>回答する</button><button class="button quiet" data-action="reveal">解答を見る</button></div><details class="study-options"><summary>この問題を保留する</summary><p class="small muted">「解き直し」から再開できます。</p><div class="button-row"><button class="button secondary" data-action="postpone">あとで解く</button>${(state.session.paperMode||state.settings.paperMode)==='paperless'?'<button class="button secondary paper-required" data-action="desk-later">紙ペンが必要（机で再開）</button>':''}</div></details>`}
-  ${sourceDetailsHTML(q)}</article>`;
+  const toolbar=answered?'':studyToolbarHTML(studyBackButton({action:'pause'})+progress);
+  return toolbar+questionPanelHTML(q,{
+    session:examLabel(q),
+    contextHTML:`${a.readingNote?`<p class="reading-context small">読んだ範囲：${esc(a.readingNote)}</p>`:''}<h1 class="sr-only">${esc(q.title)}</h1>${legalContextHTML(q)}`,
+    sourceImagesHTML,
+    figureHTML:`${q.image?`<figure class="question-figure"><a class="figure-link image-zoom-target" href="${esc(q.image)}" target="_blank" rel="noopener" aria-label="問題の図を拡大（別タブで開く）"><img src="${esc(q.image)}" alt="${esc(q.imageAlt)}">${imageZoomCue}</a></figure>`:''}`,
+    choices:{
+      name:'answer',selectedIds:chosenIds(a,q),valueFor:(_,index)=>index,
+      correctIds:answered?correctIds(q):null
+    },
+    footerHTML:`${!answered?`<label class="confidence"><input id="confidence" type="checkbox" ${a.confidence?'checked':''}>自信なし（正解でも解き直す）</label>`:''}
+  ${answered?resultHTML(q,a):hintsHTML(q,a,false)+answerActionsHTML({submit:'submit',enabled:canSubmit(a),alternative:'reveal'})+`<details class="study-options"><summary>この問題を保留する</summary><p class="small muted">「解き直し」から再開できます。</p><div class="button-row"><button class="button secondary" data-action="postpone">あとで解く</button>${(state.session.paperMode||state.settings.paperMode)==='paperless'?'<button class="button secondary paper-required" data-action="desk-later">紙ペンが必要（机で再開）</button>':''}</div></details>`}
+  ${sourceDetailsHTML(q)}`
+  });
 }
 function hintsHTML(q,a,answered) {
   return `${q.hints.length||materialUpdateAvailable(a)?`<section class="hint-section${!answered&&!a.hintCount&&hintKind(q)==='individual'&&!materialUpdateAvailable(a)?' hint-initial':''}" aria-label="段階的なヒント">${materialUpdateAvailable(a)?`<div class="hint-update"><p class="page-note">${hintKind(a.materialSnapshot)==='topic-guide'?'以前の分野共通ガイドが保存されています。':'この記録には更新前の教材が保存されています。'}</p><button class="button secondary" data-action="latest-hints">最新の教材で${answered?'解き直す':'続ける'}</button></div>`:''}${q.hints.length?`<div class="hint-head"><h3>${hintKind(q)==='individual'?'ヒント':'考える手順（分野共通）'}</h3><span class="hint-count">${a.hintCount} / ${q.hints.length}</span></div><div id="hints" aria-live="polite">${q.hints.slice(0,a.hintCount).map((h,i)=>`<div class="hint-box" tabindex="-1"><h4>${i+1}. ${esc(h.title)}${h.revealsAnswer?'（答えを含む）':''}</h4><p>${inlineTextHTML(h.text)}</p></div>`).join('')}</div>${a.hintCount<q.hints.length?`<button class="button secondary" data-action="hint">${a.hintCount?'次のヒントを見る':'ヒントを1つ見る'}${q.hints[a.hintCount].revealsAnswer?'（答えを含む）':''}</button>`:''}`:''}</section>`:''}`;
@@ -112,7 +132,15 @@ function resultHTML(q,a) {
   const selected=chosenIds(a,q), matched=selected.length>0&&matchesChoiceAnswer(q,selected);
   const direct=state.session.intent==='direct',review=state.session.intent==='review';
   const exit=direct?returnButton():review?`<button class="button secondary" data-view="review" data-review-topic-id="${esc(state.session.topicId||'')}" data-review-part-id="${esc(state.session.examPartId||'')}">解き直しに戻る</button>`:state.session.topicId?'<button class="button secondary" data-view="topics">分野の一覧に戻る</button>':'<button class="button secondary" data-action="end">ホーム</button>';
-  return `<section class="result ${matched?'result-correct':'result-incorrect'}" id="result" aria-label="解答と解説"><h2 id="result-heading" tabindex="-1">${labels[a.status]}</h2><div class="answer-selection" aria-label="あなたの回答と正解"><span>あなたの回答：<strong>${esc(answerLabels(q,selected))}</strong></span><span>正解：<strong>${esc(answerLabels(q,correctIds(q)))}</strong></span></div>${!enriched(q)?`<p class="page-note">個別の解答解説は未追加です。正解は${esc(qualification.sourceLabel)}の解答と照合済みです。</p>`:''}${q.summary?`<p class="explanation">${inlineTextHTML(q.summary)}</p>`:''}<details ${a.status==='incorrect'||a.status==='revealed'?'open':''}><summary>${enriched(q)?'解説':'分野の復習メモ'}</summary><p class="explanation">${inlineTextHTML(q.explanation)}</p></details>${choiceReasonsHTML(q,selected)}${q.takeaway?`<p class="takeaway"><strong class="takeaway-label">要点</strong>${inlineTextHTML(q.takeaway)}</p>`:''}${q.related.length?`<details><summary>関連問題</summary>${q.related.filter(id=>activeQuestionIds.has(id)).map(id=>`<button class="button secondary" style="margin-top:8px" data-action="start" data-id="${id}">${esc(question(id).title)} →</button>`).join('')}</details>`:''}${q.hints.length||materialUpdateAvailable(a)?`<details class="result-hints"><summary>解くときのヒント</summary>${hintsHTML(q,a,true)}</details>`:''}</section><div class="ai-explain-entry">${aiQuestionButton({action:'ask-ai'})}</div><details class="result-record"><summary>この回答の記録</summary><p class="small muted">解答前のヒント ${a.hintsBeforeAnswer}/${hintTotal(a)}${a.confidence?' · 自信なし':''}${a.hintCount>a.hintsBeforeAnswer?' · 解答後にヒント '+(a.hintCount-a.hintsBeforeAnswer)+'つ':''} · 次の復習：${esc(info.dueDate||dateText(info.due))}</p>${progressFeedbackHTML(a)}</details><div class="finish-actions">${exit}${!direct&&hasFreshTopicQuestion()?'<button class="button primary" data-action="next">もう1問</button>':''}</div>`;
+  const result=answerResultHTML({
+    tone:matched?'correct':'incorrect',title:labels[a.status],
+    contentHTML:`<div class="answer-selection" aria-label="あなたの回答と正解"><span>あなたの回答：<strong>${esc(answerLabels(q,selected))}</strong></span><span>正解：<strong>${esc(answerLabels(q,correctIds(q)))}</strong></span></div>${!enriched(q)?`<p class="page-note">個別の解答解説は未追加です。正解は${esc(qualification.sourceLabel)}の解答と照合済みです。</p>`:''}${q.summary?`<p class="explanation">${inlineTextHTML(q.summary)}</p>`:''}${explanationHTML({
+      open:a.status==='incorrect'||a.status==='revealed',
+      summary:enriched(q)?'解説':'分野の復習メモ',
+      bodyHTML:`<p class="explanation">${inlineTextHTML(q.explanation)}</p>`
+    })}${choiceReasonsHTML(q,selected)}${q.takeaway?`<p class="takeaway"><strong class="takeaway-label">要点</strong>${inlineTextHTML(q.takeaway)}</p>`:''}${q.related.length?`<details><summary>関連問題</summary>${q.related.filter(id=>activeQuestionIds.has(id)).map(id=>`<button class="button secondary" style="margin-top:8px" data-action="start" data-id="${id}">${esc(question(id).title)} →</button>`).join('')}</details>`:''}${q.hints.length||materialUpdateAvailable(a)?`<details class="result-hints"><summary>解くときのヒント</summary>${hintsHTML(q,a,true)}</details>`:''}`
+  });
+  return `${result}<div class="ai-explain-entry">${aiQuestionButton({action:'ask-ai'})}</div><details class="result-record"><summary>この回答の記録</summary><p class="small muted">解答前のヒント ${a.hintsBeforeAnswer}/${hintTotal(a)}${a.confidence?' · 自信なし':''}${a.hintCount>a.hintsBeforeAnswer?' · 解答後にヒント '+(a.hintCount-a.hintsBeforeAnswer)+'つ':''} · 次の復習：${esc(info.dueDate||dateText(info.due))}</p>${progressFeedbackHTML(a)}</details><div class="finish-actions">${exit}${!direct&&hasFreshTopicQuestion()?'<button class="button primary" data-action="next">もう1問</button>':''}</div>`;
 }
 function reviewHTML() {
   const list=reviewQuestions().filter(x=>(!reviewTopicId||x.q.topicId===reviewTopicId)&&(!reviewPartId||x.q.examPartId===reviewPartId)); const paused=state.attempts.filter(a=>!complete(a)&&!continuedParents.has(a.id)&&(!reviewTopicId||a.questionSnapshot?.topicId===reviewTopicId)&&(!reviewPartId||a.questionSnapshot?.examPartId===reviewPartId));const reviewTopic=qualification.topics.find(t=>t.id===reviewTopicId);
@@ -129,8 +157,8 @@ function assessmentLinksHTML(){
   return links?`<div class="button-row record-assessments" aria-label="診断と模試">${links}</div>`:'';
 }
 function noCompletedHistoryHTML(){
-  const content=state.attempts.length?answerHistoryHTML(true):'<section class="panel"><p>まだ学習記録はありません。</p><button class="button primary" data-action="start-session">1問解く</button></section>';
-  return `<div class="page-heading heading-row"><h1>学習記録</h1><button class="button quiet" data-view="planning">学習計画</button></div>${assessmentLinksHTML()}${content}`;
+  const content=state.attempts.length?answerHistoryHTML(true):emptyHistoryHTML('start-session');
+  return `${historyHeadingHTML()}${assessmentLinksHTML()}${content}`;
 }
 function historyHTML(){
  if(!completed.length&&!qualification.topics.some(t=>readNote(t.name).trim()))return noCompletedHistoryHTML();
@@ -141,7 +169,7 @@ function catalogMatches() {
   return base.filter(q=>studyAllowed(q)&&(!catalog.year||String(q.year)===catalog.year)&&(!catalog.season||q.season===catalog.season)&&(!catalog.topic||q.topic===catalog.topic)&&(!catalog.enriched||enriched(question(q.id)))&&words.every(w=>`${q.title} ${q.topic} ${q.concept || ''} ${q.searchText || q.stem} ${q.year} ${q.number}`.toLocaleLowerCase().includes(w)));
 }
 function catalogRowHTML(q) {
-  const title=esc(q.title),exam=`${examLabel(q)} · 問${q.number}`;
+  const title=esc(q.title),exam=`${esc(examLabel(q))} · 問${q.number}`;
   const same=title.replace(/[ ·　]/g,'')===exam.replace(/[ ·　]/g,'');
   const note=Object.hasOwn(state.overrides,q.id)?'自分で編集した教材':mixedExplanations?(enriched(q)?'個別ヒント・解説あり':'解説未追加'):'';
   const attempt=latest(q.id);

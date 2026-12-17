@@ -1,6 +1,6 @@
 import {answerSetValues,answerSetTextLimit,MAX_ANSWER_SET_INPUTS} from '../domain/case-answer-set.js';
 import {caseCorrectChoiceIds} from '../domain/case-field.js';
-import {questionTextHTML} from './question-text.js';
+import {choiceGroupHTML} from './choice-group.js';
 import {writtenTextGrid} from './written-text-grid.js';
 import {esc} from '../utils.js';
 
@@ -9,17 +9,11 @@ export function writtenAnswerSetHTML(field,response,key,shown){
  const locked=Boolean(response?.submittedAt),values=answerSetValues(response?.value)??(slots?slots.map(()=>''):['']);
  const data=`data-written-key="${esc(key)}"`;
  if(field.choices&&!slots){
-  const correctIds=shown?caseCorrectChoiceIds(field):[];
-  return `<fieldset class="written-choices choices written-set-options" data-answer-set ${locked?'disabled':''}><legend class="sr-only">${esc(field.label)}</legend>
-    ${field.choices.map(choice=>{
-     const selected=values.includes(choice.id),correct=correctIds.includes(choice.id);
-     return `<label class="choice ${selected?'selected':''} ${correct?'correct-choice':shown&&selected?'wrong-choice':''}">
-       <input type="checkbox" ${data} data-answer-set-choice value="${esc(choice.id)}" ${selected?'checked':''}>
-       ${choice.text?`<span class="choice-code">${esc(choice.label)}</span><div class="choice-text">${questionTextHTML(choice.text)}</div>`:`<span class="choice-text">${esc(choice.label)}</span>`}
-       ${correct?'<span class="sr-only">（正解）</span>':''}${shown&&selected?'<span class="sr-only">（あなたの回答）</span>':''}
-     </label>`;
-    }).join('')}
-  </fieldset>`;
+  return choiceGroupHTML({
+   choices:field.choices,legend:field.label,multiple:true,
+   inputAttributes:{'data-written-key':key,'data-answer-set-choice':''},groupAttributes:{'data-answer-set':''},
+   presentation:'label',selectedIds:values,locked,correctIds:shown?caseCorrectChoiceIds(field):null
+  });
  }
  const rows=values.map((value,index)=>{
   const label=slots?.[index]||`回答 ${index+1}`;

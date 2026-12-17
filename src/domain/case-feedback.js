@@ -26,3 +26,9 @@ export function caseFeedback(field, revision, choiceField = field) {
     source: revision?.source
   };
 }
+
+export function feedbackForSlot({field,key},feedback){
+  const latest=feedback?.latestFields.get(key);
+  const sameSlot=latest?.answerSet?.sourceFieldIds?.length===1&&latest.answerSet.sourceFieldIds[0]===field.id;
+  return caseFeedback(field,feedback?.fields[key],!field.choices&&sameSlot&&latest.choices?latest:field);
+}
