@@ -1,5 +1,6 @@
+import {resultDestination} from '../domain/session-navigation.js';
 import {studyHomeHTML,historyHeadingHTML,emptyHistoryHTML,studyToolbarHTML,questionPanelHTML,explanationHTML,answerResultHTML} from './study-panels.js';
-import {controlAttributes,answerActionsHTML,topicButtonHTML,studyEntryButton,studyBackButton,aiQuestionButton} from './study-controls.js';
+import {controlAttributes,answerActionsHTML,topicButtonHTML,studyEntryButton,studyExitButton,studyBackButton,aiQuestionButton} from './study-controls.js';
 import {legalContextHTML} from './legal-context.js';
 import {chosenIds,correctIds,matchesChoiceAnswer,answerLabels} from '../domain/question-format.js';
 import {inlineTextHTML} from './inline-text.js';
@@ -88,8 +89,7 @@ function motivationHTML() {
   return `<p class="small muted study-counts">今日 ${today}問 · 取り組んだ問題 ${unique} / ${base.length}問</p>`;
 }
 function returnButton(){
- const destinations={flashcards:'単語帳',study:'元の学習',materials:'検索結果',history:'学習記録',review:'解き直し'};
- return `<button class="button secondary" data-action="direct-return">${destinations[state.session.returnView]||'元の画面'}に戻る</button>`;
+ return studyExitButton(resultDestination(state.session),{homeAction:'end'});
 }
 function studyHTML() {
   const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const {shown:answered,selectedIds,canSubmit}=practiceAnswerState(a,q);
@@ -130,8 +130,7 @@ function choiceReasonsHTML(q,selected){
 function resultHTML(q,a) {
   const info=reviewInfo(q);
   const selected=chosenIds(a,q), matched=selected.length>0&&matchesChoiceAnswer(q,selected);
-  const direct=state.session.intent==='direct',review=state.session.intent==='review';
-  const exit=direct?returnButton():review?`<button class="button secondary" data-view="review" data-review-topic-id="${esc(state.session.topicId||'')}" data-review-part-id="${esc(state.session.examPartId||'')}">解き直しに戻る</button>`:state.session.topicId?'<button class="button secondary" data-view="topics">分野の一覧に戻る</button>':'<button class="button secondary" data-action="end">ホーム</button>';
+  const direct=state.session.intent==='direct',exit=returnButton();
   const result=answerResultHTML({
     tone:matched?'correct':'incorrect',title:labels[a.status],
     contentHTML:`<div class="answer-selection" aria-label="あなたの回答と正解"><span>あなたの回答：<strong>${esc(answerLabels(q,selected))}</strong></span><span>正解：<strong>${esc(answerLabels(q,correctIds(q)))}</strong></span></div>${!enriched(q)?`<p class="page-note">個別の解答解説は未追加です。正解は${esc(qualification.sourceLabel)}の解答と照合済みです。</p>`:''}${q.summary?`<p class="explanation">${inlineTextHTML(q.summary)}</p>`:''}${explanationHTML({

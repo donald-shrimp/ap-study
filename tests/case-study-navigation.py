@@ -1,5 +1,7 @@
 """Recommended/topic/session queues on real FP and AP cases, isolated guest data."""
-from browser_storage import open_offline, fill_written_field
+from browser_storage import open_offline, fill_written_field, open_plan_ai
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import json,os,shutil,tempfile,threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
@@ -59,15 +61,48 @@ try:
   b=p.chromium.launch(**opts);ctx=b.new_context(viewport={'width':390,'height':844});pg=ctx.new_page();errors=[];pg.on('pageerror',lambda e:errors.append(str(e)));pg.on('dialog',lambda d:d.accept())
   pg.goto(BASE+'fp2/?part=jafp-practical&entry=home');pg.locator('.quick-start').wait_for();assert pg.locator('.written-case-option').count()==0;assert 'ランダム' not in pg.locator('#main').inner_text();widths(pg,'fp-home')
   pack(pg,'202605');assert pg.locator('.written-case-option').count()==40;widths(pg,'fp-pack');pg.locator('[data-action=written-sequence]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q01'
-  complete(pg,banks['fp2'][0]);pg.reload();pg.locator('[data-action=written-next]').wait_for();assert '番号順' in pg.locator('.case-study-scope').inner_text();pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q02'
+  complete(pg,banks['fp2'][0]);pg.reload();pg.locator('[data-action=written-next]').wait_for();assert '番号順' in pg.locator('.case-study-scope').inner_text()
+  back=pg.get_by_role('button',name='この試験回に戻る',exact=True)
+  for width in [320,390,1440]:
+   pg.set_viewport_size({'width':width,'height':900})
+   back.scroll_into_view_if_needed()
+   box=back.bounding_box()
+   assert box['x']>=0 and box['x']+box['width']<=width+1,box
+   back.screenshot(path=str(ART/f'fp-result-{width}.png'))
+  pg.set_viewport_size({'width':390,'height':844})
+  back.click()
+  pg.locator('[data-action=written-sequence][data-pack="202605"]').wait_for()
+  nav(pg,'history')
+  pg.locator('[data-action=written-resume]').first.click()
+  pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q02'
   nav(pg,'home');pg.locator('.quick-start [data-action=written-start]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']!='fp2-202605-jafp-q02';assert len([r for r in rows(pg) if r['caseId']=='fp2-202605-jafp-q02'])==1
-  nav(pg,'topics');assert pg.locator('.case-topic').count()==6;widths(pg,'fp-topics');pg.locator('[data-action=written-recommend][data-topic=financial-assets]').click();pg.locator('.written-layout').wait_for();c=next(c for c in banks['fp2'] if c['id']==current(pg)['caseId']);assert c['topicId']=='financial-assets';complete(pg,c);pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['material']['topicId']=='financial-assets'
+  nav(pg,'topics');assert pg.locator('.case-topic').count()==6;widths(pg,'fp-topics');pg.locator('[data-action=written-recommend][data-topic=financial-assets]').click();pg.locator('.written-layout').wait_for();c=next(c for c in banks['fp2'] if c['id']==current(pg)['caseId']);assert c['topicId']=='financial-assets';complete(pg,c);assert pg.get_by_role('button',name='分野の一覧に戻る',exact=True).is_visible();pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['material']['topicId']=='financial-assets'
   nav(pg,'home');pg.evaluate('async()=>await navigator.serviceWorker.ready');pg.wait_for_function('!!navigator.serviceWorker.controller');open_offline(pg);pg.locator('[data-offline-select=all]').click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True)
   pack(pg,'202605');pg.locator('[data-action=written-sequence]').click();pg.locator('.written-layout').wait_for();complete(pg,banks['fp2'][0]);pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q02';pg.reload();pg.locator('.written-layout').wait_for();assert '番号順' in pg.locator('.case-study-scope').inner_text();ctx.set_offline(False)
   open_data_management(pg)
   with pg.expect_download() as event:pg.locator('#export-state').click()
   backup=ART/'synthetic-navigation-backup.json';event.value.save_as(str(backup));saved=json.loads(backup.read_text());assert saved['writtenBackup']['studyContexts'];assert saved['records']==[]
-  fresh=b.new_context(viewport={'width':390,'height':844});other=fresh.new_page();other.on('dialog',lambda d:d.accept());other.goto(BASE+'fp2/?part=jafp-practical&entry=home');other.locator('.quick-start').wait_for();open_data_management(other);other.locator('#import-state').set_input_files(str(backup));other.get_by_text('学習記録を読み込みました。',exact=False).wait_for();other.get_by_role('button',name='設定を閉じる',exact=True).click();other.locator('.quick-start [data-action=written-resume]').click();other.locator('.written-layout').wait_for();assert '番号順' in other.locator('.case-study-scope').inner_text();fresh.close()
+  fresh=b.new_context(viewport={'width':390,'height':844});other=fresh.new_page();other.on('dialog',lambda d:d.accept());other.goto(BASE+'fp2/?part=jafp-practical&entry=home');other.locator('.quick-start').wait_for();open_data_management(other);other.locator('#import-state').set_input_files(str(backup));other.get_by_text('学習記録を読み込みました。',exact=False).wait_for();other.get_by_role('button',name='設定を閉じる',exact=True).click();other.locator('.quick-start [data-action=written-resume]').click();other.locator('.written-layout').wait_for();assert '番号順' in other.locator('.case-study-scope').inner_text()
+  nav(other,'history')
+  other.locator('#main [data-view=planning]').first.click()
+  open_plan_ai(other)
+  today=datetime.now(ZoneInfo('Asia/Tokyo')).date()
+  phase={'id':'focus','name':'金融資産運用','start':today.isoformat(),'end':(today+timedelta(days=7)).isoformat(),
+         'examPartIds':['jafp-practical'],'goals':[{'examPartId':'jafp-practical','unit':'cases','target':5}],
+         'focusTopicIds':['financial-assets']}
+  plan={'format':'hitomon-study-plan','version':2,'qualificationId':'fp2','timeZone':'Asia/Tokyo','examDates':[],'phases':[phase]}
+  other.locator('#plan-json').fill(json.dumps(plan))
+  other.get_by_role('button',name='検証してプレビュー',exact=True).click()
+  other.get_by_role('button',name='この内容で登録',exact=True).click()
+  other.locator('#plan-overview [data-action=plan-start]').click()
+  other.locator('.written-layout').wait_for()
+  run=current(other)
+  assert run['material']['topicId']=='financial-assets'
+  complete(other,run['material'])
+  other.reload()
+  other.get_by_role('button',name='学習計画に戻る',exact=True).click()
+  other.locator('#plan-overview').wait_for()
+  fresh.close()
   ap=b.new_context(viewport={'width':1440,'height':1000});page=ap.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(BASE+'ap/?part=written&entry=home');page.locator('.quick-start').wait_for();page.locator('[data-action=written-packs]').click();assert page.locator('.case-pack-card').count()==8;page.locator('[data-action=written-pack][data-pack="2025-spring"]').click();assert page.locator('.written-case-option').count()==11;page.locator('.case-options').evaluate('(el)=>el.open=true');page.locator('[name=written-study-mode]').select_option('exam');page.locator('[data-action=written-sequence]').click();page.locator('.written-layout').wait_for();run=current(page,'ap');assert run['caseId']=='ap-r07h-pm1' and run['mode']=='exam';complete(page,next(c for c in banks['ap'] if c['id']==run['caseId']));page.locator('[data-action=written-next]').click();page.locator('.written-layout').wait_for();assert current(page,'ap')['caseId']=='ap-r07h-pm2';assert '番号順' in page.locator('.case-study-scope').inner_text();page.reload();page.locator('.written-layout').wait_for();assert current(page,'ap')['caseId']=='ap-r07h-pm2';assert not errors,errors
   b.close()
 finally:server.shutdown()

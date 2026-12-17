@@ -46,6 +46,7 @@
 | ラジオ、チェックボックス、選択状態、正誤と読み上げ | [choice-group.js](../src/ui/choice-group.js) | 単一・複数、選択済みID、入力値、表示可能な正答ID |
 | 大問の各回答欄 | [written-field.js](../src/ui/written-field.js) | 表示する小問、入力の保存、確定・自己評価・再開の操作 |
 
+- 通常問題と大問は `session-navigation.js` の `resultDestination` で解答後の戻り先を決め、`studyExitButton` で表示する。学習計画の画面から開始したら計画、ホームの計画欄から開始したらホームへ戻る。中断先は `sessionRoute` で決め、通常問題と大問はホーム、診断・模試はそれぞれの一覧へ戻る。
 - `choiceGroupHTML` は選択状態をIDで受け取る。通常問題の入力値だけは既存のイベント処理に合わせて `valueFor` で添字に変換する。診断・模試と大問はIDのまま渡す。
 - `locked` は入力の確定を表す。正答を出せない間は `correctIds` を渡さない。空配列は「開示済みで正答なし」の意味になる。試験中は色・読み上げ・解説・AIにも正答を出さない。
 - `…HTML` 引数は表示側で組み立てたHTML専用。教材や入力の文字列は `esc` または本文用のレンダラーを通す。属性名は実装側で固定し、属性値を `controlAttributes` でエスケープする。

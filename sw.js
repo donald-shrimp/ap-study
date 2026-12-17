@@ -1,12 +1,12 @@
 // Bump the release and the matching URLs in index.html/app.js when changing the shell.
-const RELEASE = '20261217-study-platform';
+const RELEASE = '20261217-session-navigation';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = `hitomon-${ROOT.pathname}`;
 const SHELL_CACHE = `${PREFIX}shell-${RELEASE}`;
 const IMAGE_CACHE = `${PREFIX}images`;
 const CONTENT_CACHE = `${PREFIX}content`;
 const CORE = [
-  'src/domain/learning-session.js',
+  'src/domain/learning-session.js','src/domain/session-navigation.js',
   'src/ui/choice-group.js',
   'src/ui/study-panels.js',
   'src/ui/written-field.js',

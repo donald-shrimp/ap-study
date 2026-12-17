@@ -11,4 +11,9 @@ export function contextLabel(q,classification,deskIds=[]){
 }
 
 // The entrance is a local preference, independent of a question's classification.
-export function attemptEntryMode(attempt,session){return paperModes.includes(attempt.entryMode)?attempt.entryMode:session?.attemptIds.includes(attempt.id)&&paperModes.includes(session.paperMode)?session.paperMode:'all';}
+export function attemptEntryMode(attempt,session){
+ for(const mode of [attempt.entryMode,attempt.practiceScope?.paperMode]){
+  if(paperModes.includes(mode))return mode;
+ }
+ return session?.attemptIds.includes(attempt.id)&&paperModes.includes(session.paperMode)?session.paperMode:'all';
+}

@@ -19,6 +19,7 @@ import {learningFields,learningTrend} from './domain/analytics.js';
 import {allowsQuestion,contextLabel,attemptEntryMode} from './domain/study-context.js';
 import {createCardFeature} from './features/cards.js';
 import {chooseNextAction,chooseFieldAction} from './domain/next-action.js';
+import {sessionRoute,resultDestination,planScope,practiceScope,practiceContext,startPractice,resumePractice,directEntry,directDestination} from './domain/session-navigation.js';
 import {practicePool,selectPractice} from './domain/practice.js';
 import {activePhase} from './domain/analytics.js';
 import {createViews} from './ui/views.js';
@@ -166,7 +167,8 @@ function save(options={}) {
 function reviewQuestions() { return practicePool({qualification,questions:base,scope:{examPartId:targetPartId},practiceAllowed:studyAllowed}).map(q=>({q, info:reviewInfo(q)})).filter(x=>x.info && (x.info.needs || x.info.isDue)).sort((a,b)=>Number(b.info.isDue)-Number(a.info.isDue)||a.info.due-b.info.due); }
 function topics() { return [...new Set(base.map(q => q.topic))]; }
 function readNote(topic){const id=qualification.topics.find(t=>t.name===topic)?.id;return Object.hasOwn(state.readingNotes,id)?state.readingNotes[id]:Object.hasOwn(state.readingNotes,topic)?state.readingNotes[topic]:'';}
-function scopeOf(session){return {topicId:session.topicId||qualification.topics.find(t=>t.name===session.topic)?.id||null,topicIds:session.topicIds||[],examPartId:targetPartId,examPartIds:[]};}
+function practiceTarget(paperMode=state.settings.paperMode){return {qualification,partId:targetPartId,paperMode};}
+function scopeOf(session){return practiceScope(session,practiceTarget());}
 function eligible(session){return practicePool({qualification,questions:base,scope:scopeOf(session),available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,session.paperMode||'all',studyContext,state.settings.deskQuestionIds)});}
 function topicPool(topic,topicId=null,examPartId=null,paperMode=state.settings.paperMode){return practicePool({qualification,questions:base,scope:{topicId:topicId||qualification.topics.find(t=>t.name===topic)?.id||null,examPartId:examPartId||targetPartId},available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,paperMode,studyContext,state.settings.deskQuestionIds)});}
 function fieldAction(topicId,examPartId=null,paperMode=state.settings.paperMode){return chooseFieldAction({qualification,questions:base,attempts:state.attempts,reviewInfo,topicId,examPartId:examPartId||targetPartId,paperMode,available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,paperMode,studyContext,state.settings.deskQuestionIds),paperless:paperMode==='paperless',online,excludedQuestionIds:learning?.deferredIds()||[],entryModeFor:resumeMode});}
@@ -217,7 +219,7 @@ async function pauseStudy(attempt) {
   if(!attempt||complete(attempt))return;
   const token=++navigation,previous={status:attempt.status,updatedAt:attempt.updatedAt};
   attempt.status='postponed';attempt.updatedAt=now();
-  state.currentId=null;state.view='home';
+  state.currentId=null;state.view=sessionRoute('practice').pause;
   const controls=main.querySelectorAll('.study-toolbar,.question-panel');
   controls.forEach(el=>el.inert=true);
   main.setAttribute('aria-busy','true');
@@ -234,30 +236,33 @@ async function pauseStudy(attempt) {
   }
 }
 let opening=false;
-async function start(id, newSession = false, options = {}) {
+async function start(id, options=null, previous=state.session) {
   if(opening)return;opening=true;const token=++navigation;main.setAttribute('aria-busy','true');notice('教材を読み込んでいます。');
   try {
-  let session=newSession?{attemptIds:[],topic:options.topic||null,topicId:qualification.topics.find(t=>t.name===options.topic)?.id||null,topicIds:options.topicIds||[],examPartId:targetPartId,examPartIds:[],paperMode:options.paperMode||state.settings.paperMode,intent:options.intent||(options.topic?'topic':'normal'),excludedQuestionIds:[],returnView:options.returnView||'home',returnRunId:options.returnRunId||null,...(options.returnSession?{returnSession:options.returnSession,returnAttemptId:options.returnAttemptId||null}:{})}:state.session;
-  if(id && session.topic && (session.topicId?question(id)?.topicId!==session.topicId:question(id)?.topic!==session.topic)) session={...session,attemptIds:[],topic:null,topicId:null};
-  if(id&&session.examPartId&&(question(id)?.examPartId||qualification.defaultExamPartId)!==session.examPartId)session={...session,attemptIds:[],topic:null,topicId:null,examPartId:null};
-  if(session.topicId)session={...session,topic:qualification.topics.find(t=>t.id===session.topicId)?.name||session.topic};
+  const session=options?startPractice(practiceTarget(),options):previous;
   const selection=id?{kind:'question',questionId:id}:pickQuestion(session),q=selection.kind==='question'?question(selection.questionId):null;
   if(!q){notice(selection.reason||'この範囲には現在利用できる問題がありません。');return;}
   if(!studyAllowed(q)){notice('法令改正のある問題は除外中です。');return;}
-  if(q.examPartId!==targetPartId||!practicePool({qualification,questions:[q]}).length){notice('この問題のパートは通常演習に対応していません。');return;}
+  if(!practicePool({qualification,questions:[q],scope:scopeOf(session)}).length){notice('この問題は選んだ学習範囲の対象外です。');return;}
   if(!allowsQuestion(q,session.paperMode||state.settings.paperMode,studyContext,state.settings.deskQuestionIds)){notice(`この問題は「${session.paperMode==='paperless'?'身軽に1問':'書いて考える1問'}」の候補ではありません。ホームで「おまかせで1問」を選ぶと、すべての問題を解けます。記録は変更していません。`);return;}
   if(!usableOffline(q)) {notice('この問題はまだオフライン用に保存されていません。接続後に開いてください。');return;}
   await content.ensure(q.id);if(token!==navigation)return;
   const full=question(q.id);if(!studyAllowed(full)){notice('法令改正のある問題は除外中です。');return;}
-  state.session=session;if(session.intent!=='direct'){state.settings.lastEntry=session.paperMode||state.settings.paperMode;if(newSession)state.settings.paperMode=state.settings.lastEntry;}
+  state.session=session;if(session.intent!=='direct'){state.settings.lastEntry=session.paperMode||state.settings.paperMode;state.settings.paperMode=state.settings.lastEntry;}
   const old = current(); if(old && !complete(old)) { old.status='postponed'; old.updatedAt=now(); }
   const a=createAttempt(full,{topic:state.session.topic,readingNote:state.session.topic?readNote(state.session.topic):'',contentRevision:state.overrides[q.id]?.revision||'original'});
-  a.entryMode=session.paperMode||state.settings.paperMode;a.practiceScope={...scopeOf(session),intent:session.intent||'normal',paperMode:a.entryMode,returnView:session.returnView||'home',returnRunId:session.returnRunId||null};a.deferred=false;state.attempts.push(a); state.currentId=a.id; state.session.attemptIds.push(a.id); state.view='study';
+  a.practiceScope=practiceContext(session,practiceTarget());
+  a.entryMode=a.practiceScope.paperMode;
+  a.deferred=false;
+  state.attempts.push(a);
+  state.currentId=a.id;
+  state.session.attemptIds.push(a.id);
+  state.view=sessionRoute('practice').view;
   const clears=learning?.clearDeferredOperations(q.id)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===q.id)old.deferred=false;state.session.excludedQuestionIds=state.session.excludedQuestionIds.filter(id=>id!==q.id);}
   await save({learningOperations:[learning?.contextOperation(a),...clears].filter(Boolean)});render();return a;
   }catch(error){notice(error.message);}finally{opening=false;if(token===navigation)main.setAttribute('aria-busy','false');if(token===navigation&&$('#notice').textContent==='教材を読み込んでいます。')notice('');}
 }
-async function resume(id,entryMode=null) {
+async function resume(id) {
  const token=++navigation,boundStore=store,identity=await boundStore.identity(),source=await boundStore.remoteDevice(id);if(token!==navigation||boundStore!==store)return;
  if(!complete(state.attempts.find(a=>a.id===id)||{})&&identity.owner.startsWith('uid:')&&source&&source!==identity.deviceId&&!learning?.hasContext(id)&&learning?.status()!=='synced')await account?.prepareLearning?.();
  if(token!==navigation||boundStore!==store)return;learning?.apply();
@@ -265,21 +270,56 @@ async function resume(id,entryMode=null) {
  const target=state.attempts.find(a=>a.id===id);if(!target)return;if(!complete(target)&&!practicePool({qualification,questions:[question(target.questionId)||target.questionSnapshot]}).length){notice('この記録のパートは通常演習に対応していません。回答とヒントは保持しています。');return;}const savedMode=target.entryMode||target.practiceScope?.paperMode,mode=resumeMode(target);if(!complete(target)&&!allowsQuestion(question(target.questionId)||target.questionSnapshot,mode,studyContext,state.settings.deskQuestionIds)){notice('この問題は今の入口の候補ではありません。分野画面で「おまかせ」を選んで、記録から再開できます。記録はそのまま残っています。');return;}main.setAttribute('aria-busy','true');
  try {
   if(questionIndex.has(target.questionId))await content.ensure(target.questionId);if(token!==navigation)return;
-  const old=current();if(old&&old.id!==id&&!complete(old))old.status='postponed';
   let a=state.attempts.find(a=>a.id===id);if(!a)return;
   // A synchronized checkpoint belongs to its creating device. Continue under
   // a fresh UUID so two devices can both answer without overwriting each other.
   const targetStore=store,identity=await targetStore.identity(),remote=(await targetStore.remoteDevice?.(id));if(token!==navigation||targetStore!==store)return;
   if(!complete(a)&&identity.owner.startsWith('uid:')&&remote&&remote!==identity.deviceId&&learning&&learning.status()!=='synced'&&!learning.hasContext(id)){notice('別端末の再開範囲をまだ取得できません。設定の同期状態を確認してください。回答・ヒントは保持しています。');return;}
-  if(!complete(a)&&remote&&remote!==identity.deviceId){a={...structuredClone(a),id:crypto.randomUUID(),continuationOf:id,continuedAt:now(),scrollY:0};state.attempts.push(a);id=a.id;}
-  state.currentId=id;if(a.practiceScope?.intent!=='direct'){state.settings.paperMode=mode;state.settings.lastEntry=mode;}a.entryMode=mode;
-  const saved=a.practiceScope||{intent:a.topic?'topic':'normal',topicId:a.topicId||null,topicIds:[],examPartId:a.questionSnapshot?.examPartId||qualification.defaultExamPartId,examPartIds:[],paperMode:mode,returnView:'home'};
-  if(!complete(a))a.practiceScope={...saved,paperMode:mode};
-  const same=state.session.attemptIds.includes(id)&&(state.session.paperMode||'all')===mode&&(state.session.intent||'normal')===saved.intent&&['topicId','examPartId'].every(key=>(state.session[key]||null)===(saved[key]||null))&&['topicIds','examPartIds'].every(key=>JSON.stringify(state.session[key]||[])===JSON.stringify(saved[key]||[]));
-  state.session={...(same?state.session:{}),...saved,attemptIds:same?state.session.attemptIds:[id],topic:qualification.topics.find(t=>t.id===saved.topicId)?.name||a.topic||null,paperMode:mode,excludedQuestionIds:(same?state.session.excludedQuestionIds||[]:[]).filter(q=>q!==a.questionId)};
-  if(!complete(a)){a.status='in_progress';a.deferred=false;}state.view='study';const clears=learning?.clearDeferredOperations(a.questionId)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===a.questionId)old.deferred=false;state.session.excludedQuestionIds=state.session.excludedQuestionIds.filter(q=>q!==a.questionId);}
+  const fork=!complete(a)&&remote&&remote!==identity.deviceId;
+  if(fork)a={...structuredClone(a),id:crypto.randomUUID(),continuationOf:id,continuedAt:now(),scrollY:0};
+  const session=resumePractice(practiceTarget(mode),a,state.session);
+  const old=current();
+  if(old&&old.id!==a.id&&!complete(old))old.status='postponed';
+  if(fork)state.attempts.push(a);
+  state.session=session;
+  state.currentId=a.id;
+  if(session.intent!=='direct'){state.settings.paperMode=mode;state.settings.lastEntry=mode;}
+  a.entryMode=mode;
+  if(!complete(a)){
+    a.practiceScope=practiceContext(session,practiceTarget(mode));
+    a.status='in_progress';
+    a.deferred=false;
+  }
+  state.view=sessionRoute('practice').view;
+  const clears=learning?.clearDeferredOperations(a.questionId)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===a.questionId)old.deferred=false;state.session.excludedQuestionIds=state.session.excludedQuestionIds.filter(q=>q!==a.questionId);}
   await save({learningOperations:[!complete(a)?learning?.contextOperation(a):null,...clears].filter(Boolean)});if(token===navigation){render(true,a.scrollY||0);if(savedMode&&mode!==savedMode)notice('紙ペン指定が変わったため、この中断は「おまかせ」で再開しました。回答・ヒント・分野指定は保持しています。');else if(!savedMode)notice('保存された回答・ヒントで再開しました。入口の情報がない記録は「おまかせ」で、この問題のパートから続けます。保存された分野指定があれば保持します。');return a;}
  }catch(error){notice(error.message);}finally{if(token===navigation)main.setAttribute('aria-busy','false');}
+}
+
+async function returnFromDirect() {
+  const destination=directDestination(state.session,state.attempts,practiceTarget());
+  const old=current();
+  if(old&&!complete(old)){old.status='postponed';old.updatedAt=now();}
+  if(destination.view==='study'){
+    if(!complete(destination.origin))return resume(destination.origin.id);
+    const next=pickQuestion(destination.session);
+    if(next.kind==='question')return start(next.questionId,null,destination.session);
+    state.session=destination.session;
+    state.currentId=null;
+    const exit=resultDestination(state.session);
+    go(exit.view,{reviewTopicId:exit.topicId,reviewPartId:exit.examPartId});
+    notice(next.reason);
+    return;
+  }
+  state.currentId=null;
+  if(destination.view==='diagnostic')state.currentRunId=destination.runId;
+  if(destination.view==='flashcards')return cards.action({dataset:{action:'cards-open'}});
+  go(destination.view);
+  if(destination.view==='materials'&&old){
+    const row=main.querySelector(`#catalog-results [data-action="start"][data-id="${CSS.escape(old.questionId)}"]`);
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'nearest'});
+  }
 }
 
 function finish(status) {
@@ -360,36 +400,31 @@ main.addEventListener('click',async e=>{
   if(await personal?.action(el))return;
   if(await cards?.action(el))return;
   if(await planner?.action(el))return;
-  if(action==='entry-start'||action==='entry-resume'){const mode=el.dataset.paperMode;if(!['all','paperless','desk'].includes(mode))return;if(mode!=='all'&&!studyContext)studyContext=await content.loadStudyContext();if(action==='entry-resume')await resume(el.dataset.id,mode);else await start(el.dataset.id,true,{topic:qualification.topics.find(t=>t.id===el.dataset.topicId)?.name||null,examPartId:el.dataset.partId||null,paperMode:mode});}
+  if(action==='entry-start'||action==='entry-resume'){const mode=el.dataset.paperMode;if(!['all','paperless','desk'].includes(mode))return;if(mode!=='all'&&!studyContext)studyContext=await content.loadStudyContext();if(action==='entry-resume')await resume(el.dataset.id);else await start(el.dataset.id,{topicId:el.dataset.topicId||null,examPartId:el.dataset.partId||null,paperMode:mode});}
   else if(action==='paper-mode'){const mode=['paperless','desk'].includes(el.dataset.mode)?el.dataset.mode:'all',token=++navigation;if(mode!=='all'){studyContext=await content.loadStudyContext();if(token!==navigation)return;}state.settings.paperMode=mode;if(await save())notice('');render(false);
     main.querySelector('[data-action="paper-mode"][aria-pressed="true"]')?.focus({preventScroll:true});
   }
 
   else if(action==='desk-later'&&a&&!complete(a)){const before={attempt:structuredClone(a),deskQuestionIds:state.settings.deskQuestionIds};state.settings.deskQuestionIds=[...new Set([...state.settings.deskQuestionIds,a.questionId])];a.status='postponed';a.entryMode='desk';if(a.practiceScope)a.practiceScope.paperMode='desk';a.updatedAt=now();state.currentId=null;if(!await save({learningOperations:[learning?.operation('desk',{questionId:a.questionId,value:true}),learning?.contextOperation(a)].filter(Boolean)})){Object.assign(a,before.attempt);state.settings.deskQuestionIds=before.deskQuestionIds;state.currentId=a.id;render(false);return;}go('home');notice('中断しました。「書いて考える1問」から再開できます。');}
-  else if(action==='start-session') {const candidate=nextAction(false,state.settings.paperMode,true);if(candidate.kind==='resume'){await resume(candidate.attemptId);return;}if(candidate.kind==='question')await start(candidate.questionId,true,{topic:qualification.topics.find(t=>t.id===candidate.scope.topicId)?.name||null,examPartId:candidate.scope.examPartId,paperMode:el.dataset.paperMode||state.settings.paperMode});else notice(candidate.reason);}
+  else if(action==='start-session') {const candidate=nextAction(false,state.settings.paperMode,true);if(candidate.kind==='resume'){await resume(candidate.attemptId);return;}if(candidate.kind==='question')await start(candidate.questionId,{...candidate.scope,paperMode:el.dataset.paperMode||state.settings.paperMode});else notice(candidate.reason);}
 
 
   else if(action==='field-review'){if(qualification.topics.some(t=>t.id===el.dataset.topicId))go('review',{reviewTopicId:el.dataset.topicId,reviewPartId:el.dataset.partId});}
-  else if(action==='field-practice'){if(!qualification.topics.some(t=>t.id===el.dataset.topicId))return;const mode=el.dataset.paperMode||state.settings.lastEntry;if(mode!=='all'&&!studyContext)studyContext=await content.loadStudyContext();if(el.dataset.resumeId)await resume(el.dataset.resumeId,mode);else await start(el.dataset.id||null,true,{topic:el.dataset.topic,examPartId:el.dataset.partId||null,paperMode:mode,returnView:state.view});}
-  else if(action==='topic-session') { if(!topics().includes(el.dataset.topic))return;start(null,true,{topic:el.dataset.topic,examPartId:el.dataset.partId||null,paperMode:el.dataset.paperMode||state.settings.paperMode}); }
+  else if(action==='field-practice'){if(!qualification.topics.some(t=>t.id===el.dataset.topicId))return;const mode=el.dataset.paperMode||state.settings.lastEntry;if(mode!=='all'&&!studyContext)studyContext=await content.loadStudyContext();if(el.dataset.resumeId)await resume(el.dataset.resumeId);else await start(el.dataset.id||null,{topicId:el.dataset.topicId,examPartId:el.dataset.partId||null,paperMode:mode,returnView:state.view});}
+  else if(action==='topic-session') { if(!topics().includes(el.dataset.topic))return;start(null,{topic:el.dataset.topic,examPartId:el.dataset.partId||null,paperMode:el.dataset.paperMode||state.settings.paperMode}); }
   else if(action==='zoom') openImage(el.dataset.id,Number(el.dataset.image));
   else if(action==='ask-ai') aiHandoff.open();
   else if(action==='catalog-page'){catalog.page=Number(el.dataset.page);render();}
   else if(action==='reset-filters'){catalog={year:'',season:'',topic:'',query:'',enriched:false,page:1};render();}
   else if(action==='trend-point'){trendPointDate=el.dataset.date;const data=learningTrend({qualification,attempts:state.attempts,questions:base,plan:planner?.plan(),examPartId:fieldPartId,topicId:trendTopicId});document.querySelector('.growth-detail').innerHTML=trendDetailHTML(data,trendPointDate);document.querySelectorAll('.growth-point').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.date===trendPointDate)));}
 
-  else if(action==='plan-start'){const phase=activePhase(planner?.plan());if(!phase){notice('現在の期間の計画はありません。ホームから1問始められます。');return;}await start(null,true,{intent:'topic',topicIds:phase.focusTopicIds,examPartIds:phase.examPartIds,paperMode:el.dataset.paperMode||state.settings.paperMode});}
-  else if(action==='review-start')await start(el.dataset.id,true,{intent:'review',topic:qualification.topics.find(t=>t.id===reviewTopicId)?.name||null,examPartId:reviewPartId,paperMode:'all',returnView:'review'});
-  else if(action==='start'){const direct=state.session.intent==='direct'&&state.view==='study',returnView=direct?state.session.returnView:state.view==='study'?'study':state.view,returnSession=state.view==='study'?(direct?state.session.returnSession:structuredClone(state.session)):null,returnAttemptId=direct?state.session.returnAttemptId:state.currentId;await start(el.dataset.id,true,{intent:'direct',paperMode:'all',returnView,returnSession,returnAttemptId,returnRunId:state.currentRunId});}
-  else if(action==='direct-return'){const session=state.session,old=current();if(old&&!complete(old)){old.status='postponed';old.updatedAt=now();}if(session.returnSession){state.session=session.returnSession;const target=state.attempts.find(a=>a.id===session.returnAttemptId);if(target&&!complete(target))await resume(target.id);else {state.currentId=null;const next=pickQuestion();if(next.kind==='question')await start();else {go(state.session.intent==='review'?'review':'home');notice(next.reason);}}}else {state.currentId=null;if(session.returnRunId)state.currentRunId=session.returnRunId;if(session.returnView==='flashcards')await cards.action({dataset:{action:'cards-open'}});else {
-      go(session.returnView==='study'?'home':session.returnView||'home');
-      if(session.returnView==='materials'&&old){
-        const row=main.querySelector(`#catalog-results [data-action="start"][data-id="${CSS.escape(old.questionId)}"]`);
-        row?.focus({preventScroll:true});
-        row?.scrollIntoView({block:'nearest'});
-      }
-    }}}
-
+  else if(action==='plan-start'){
+    const scope=planScope(activePhase(planner?.plan()),targetPartId,state.view);
+    await start(null,{...scope,intent:'topic',paperMode:el.dataset.paperMode||state.settings.paperMode});
+  }
+  else if(action==='review-start')await start(el.dataset.id,{intent:'review',topicId:reviewTopicId,examPartId:reviewPartId,paperMode:'all',returnView:'review'});
+  else if(action==='start')await start(el.dataset.id,directEntry(state));
+  else if(action==='direct-return')await returnFromDirect();
   else if(action==='resume') await resume(el.dataset.id);
   else if(action==='latest-hints') await useLatestHints();
   else if(action==='next') start();

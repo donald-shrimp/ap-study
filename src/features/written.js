@@ -1,6 +1,7 @@
+import {sessionRoute,resultDestination,planScope} from '../domain/session-navigation.js';
 import {createSessionEdits} from '../storage/session-edits.js';
 import {feedbackForSlot} from '../domain/case-feedback.js';
-import {answerActionsHTML,topicButtonHTML,studyEntryButton,studyBackButton,aiQuestionButton} from '../ui/study-controls.js';
+import {answerActionsHTML,topicButtonHTML,studyEntryButton,studyExitButton,studyBackButton,aiQuestionButton} from '../ui/study-controls.js';
 import {caseBodyHTML} from '../ui/case-body.js';
 import {legalContextHTML} from '../ui/legal-context.js';
 import {requiredCaseAssets} from '../domain/offline-assets.js';
@@ -158,7 +159,25 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   return operation;
  }
  const conflictControls=r=>r?.conflict?`<section class="notice"><p>別端末の変更と重なっています。使う内容を選んでください。</p><div class="button-row"><button class="button secondary" data-action="written-remote" data-id="${esc(r.id)}">クラウドの内容を使う</button><button class="button secondary" data-action="written-fork" data-id="${esc(r.id)}">この端末の内容を別の取り組みとして保存</button></div></section>`:'';
- async function begin(id,mode,scope=null){await flush();const c=id?cases.find(c=>c.id===id)||current()?.material:cases.find(c=>c.id===candidates(scope)[0]?.id);if(!c)throw Error('大問教材が見つかりません。');if(!studyAllowed(c))throw Error('法令改正のある問題は除外中です。');await refreshAvailability();if(!usable(c))throw Error('この大問の図がまだ保存されていません。接続中に教材を保存してください。');const run=createCaseRun(c,{mode:mode||'learning'});await persist(run,0);currentId=run.id;resetReflection();contexts[run.id]=scope||newScope();view='study';aiKey=null;checkpoint();onUpdate();}
+ function enterCase(run,scope){
+  if(currentId!==run.id){resetReflection();aiKey=null;}
+  currentId=run.id;
+  contexts[run.id]=scope||scopeFor(run)||newScope();
+  view=sessionRoute('case').view;
+  checkpoint();
+  onUpdate();
+ }
+ async function begin(id,mode,scope){
+  await flush();
+  const c=cases.find(c=>c.id===id);
+  if(!c||!studyQueue([{...c,...metadata(id)}],{scope}).length)throw Error('この範囲に大問教材が見つかりません。');
+  if(!studyAllowed(c))throw Error('法令改正のある問題は除外中です。');
+  await refreshAvailability();
+  if(!usable(c))throw Error('この大問の図がまだ保存されていません。接続中に教材を保存してください。');
+  const run=createCaseRun(c,{mode:mode||'learning'});
+  await persist(run,0);
+  enterCase(run,scope);
+ }
  function answerFormUpdate(run,itemId){
   const original=originalCases.get(run.caseId),latest=cases.find(c=>c.id===run.caseId);
   if(run.progress.status==='completed'||!latest||!original||latest.version<=run.caseVersion||
@@ -196,7 +215,12 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const first=document.querySelector('.written-items [data-answer-set-entry]:not(:disabled), .written-items [data-answer-set-choice]:not(:disabled)');
   if(first)first.focus();
  }
- async function resumeRun(run,scope=null){await flush();if(currentId!==run.id)resetReflection();currentId=run.id;if(scope)contexts[run.id]=scope;else contexts[run.id]??=newScope();view='study';checkpoint();onUpdate();}
+ async function resumeRun(id,scope){
+  await flush();
+  const run=runs().find(r=>r.id===id);
+  if(!run)throw Error('この科目の記録が見つかりません。');
+  enterCase(run,scope);
+ }
  async function openQueueEntry(scope,mode,advance){
   await refreshAvailability();
   const entry=queueEntry(candidates(scope,advance),runs().filter(r=>r.progress.status!=='completed'),{
@@ -204,7 +228,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    policy:advance||scope.order==='number'?'in-order':'prefer-unpaused'
   });
   if(!entry)throw Error(advance?'この範囲はここまでです。':'この範囲には今解ける問題がありません。');
-  if(entry.pending)await resumeRun(entry.pending,scope);
+  if(entry.pending)await resumeRun(entry.pending.id,scope);
   else await begin(entry.item.id,mode,scope);
  }
  async function beginQueue(options={}){
@@ -345,7 +369,8 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  }
  function completedActions({withReflection=false}={}){
   const next=candidates(scopeFor(current()),true).length?`<button class="button ${withReflection?'secondary':'primary'}" data-action="written-next">次の${esc(caseLabel)} →</button>`:'';
-  return `<div class="finish-actions"><button class="button secondary" data-view="home">今日はここまで</button>${next}</div>`;
+  const exit=studyExitButton(resultDestination(scopeFor(current())),{homeLabel:'今日はここまで'});
+  return `<div class="finish-actions">${exit}${next}</div>`;
  }
  function reflectionHTML(){
   return writtenReflectionHTML({run:current(),explanation,state:reflection,loading:reflectionLoading,failed:reflectionFailed,finish:completedActions()});
@@ -455,7 +480,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
    const showLabel=slots.length>1||!it.prompt.trim()&&!['回答','解答','記述'].includes(label);
    return writtenFieldHTML(slot,run,{showLabel,progress,feedback});
   }).join('');
-  const toolbar=studyToolbarHTML(`${studyBackButton({view:'home',label:done?'ホーム':'中断',home:done})}${earlyEnd}${returning?`<button class="button secondary written-reflection-return" data-action="written-reflection-open">振り返りに戻る</button>`:''}${progress.total>1?`<p class="page-note">回答 ${progress.submitted} / ${progress.total}${answerUnit}</p>`:''}`,{className:'written-toolbar'});
+  const toolbar=studyToolbarHTML(`${studyBackButton({view:sessionRoute('case').pause,label:done?'ホーム':'中断',home:done})}${earlyEnd}${returning?`<button class="button secondary written-reflection-return" data-action="written-reflection-open">振り返りに戻る</button>`:''}${progress.total>1?`<p class="page-note">回答 ${progress.submitted} / ${progress.total}${answerUnit}</p>`:''}`,{className:'written-toolbar'});
   const meta=questionMetaHTML(topic,session,{className:'case-meta',extraHTML:`<span class="case-study-scope">${esc(scopeLabel(scopeFor(run)))}</span>`});
   return `${toolbar}
    <header class="written-case-header"><div class="page-heading case-heading"><h1>${esc(title)}</h1></div>${meta}</header>${legalContextHTML(c)}
@@ -490,7 +515,18 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  }
  else if(action==='written-reflection-expand')expandReflection();
  else if(action==='written-reflection-answer'||action==='written-reflection-study')await returnToStudy(key,el.dataset.pane,el.dataset.ref);
- else if(action==='written-packs'){browsePackId=null;await setView('packs');}else if(action==='written-pack'){browsePackId=el.dataset.pack;await setView('pack');}else if(action==='written-retry')await edit(()=>{});else if(action==='written-plan'){const phase=getPlanViews().activePhase;await beginQueue({topicIds:phase?.focusTopicIds||[]});}else if(action==='written-start'){if(el.dataset.id)await begin(el.dataset.id,el.dataset.mode||studyMode,newScope({topicId:el.dataset.topic||null,packId:el.dataset.pack||null,order:el.dataset.order||'recommended'}));else await beginQueue();}else if(action==='written-resume'){await flush();if(!runs().some(r=>r.id===el.dataset.id))throw Error('この科目の記録が見つかりません。');await resumeRun(runs().find(r=>r.id===el.dataset.id));}else if(action==='written-submit'||action==='written-skip')await submitAndCheck(key,action==='written-skip');
+ else if(action==='written-packs'){browsePackId=null;await setView('packs');}else if(action==='written-pack'){browsePackId=el.dataset.pack;await setView('pack');}else if(action==='written-retry')await edit(()=>{});
+ else if(action==='written-plan'){
+  await beginQueue(planScope(getPlanViews().activePhase,partId(),view));
+ }
+ else if(action==='written-start'){
+  if(el.dataset.id)await begin(el.dataset.id,el.dataset.mode||studyMode,newScope({
+   topicId:el.dataset.topic||null,packId:el.dataset.pack||null,order:el.dataset.order||'recommended'
+  }));
+  else await beginQueue();
+ }
+ else if(action==='written-resume')await resumeRun(el.dataset.id);
+ else if(action==='written-submit'||action==='written-skip')await submitAndCheck(key,action==='written-skip');
  else if(action==='written-answer'){if(await edit(run=>viewCaseAnswer(run,key)))focusFeedback(key);}
  else if(action==='written-check-item'){
   const id=el.dataset.id;

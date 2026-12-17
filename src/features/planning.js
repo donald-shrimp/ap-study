@@ -1,3 +1,4 @@
+import {sessionRoute} from '../domain/session-navigation.js';
 import {requiredQuestionAssets} from '../domain/offline-assets.js';
 import {decodeResource} from '../v2/resources.js';
 import {chooseAssessment,submitCurrentAssessment} from '../domain/assessment.js';
@@ -52,31 +53,55 @@ export function createPlanningFeature({qualification,rootPath,getStore,getState,
   const urls=[...new Set(questions.flatMap(requiredQuestionAssets))],cache=await globalThis.caches?.open(`hitomon-${rootPath}images`),pending=[...urls];
   await Promise.all(Array.from({length:Math.min(6,pending.length)},async()=>{while(pending.length){const url=pending.shift();if(await cache?.match(url))continue;const response=await fetch(url);if(!response.ok)throw new Error('診断の問題画像を準備できませんでした。接続を確認してください。');await cache?.put(url,response);}}));
  }
- async function startDiagnostic(){
-  if(!canStartDiagnostic(qualification,base,studyAllowed))throw new Error('この資格の診断はまだ利用できません。通常学習は利用できます。');
-  if(!navigator.onLine)throw new Error('新しい診断はオンラインで始めてください。中断した診断や通常学習はオフラインでも使えます。');
-  const token=generation,nav=getNavigation();onNotice(`診断の${diagnosticSize(qualification)}問を準備しています。`);
-  const variants=await content.loadAssessments();if(token!==generation||nav!==getNavigation())return;
-  const attempts=[...assessmentAttempts(),...documents.filter(r=>['diagnostic','mock'].includes(r.kind)).flatMap(r=>diagnosticExposure(r.payload))],chosen=selectDiagnostic(base,qualification,attempts,Math.random,variants,studyAllowed);await Promise.all(chosen.filter(q=>canUseQuestion(q,'practice')).map(q=>content.ensure(q.id)));if(token!==generation||nav!==getNavigation())return;
-  await cacheImages(chosen);if(token!==generation||nav!==getNavigation())return;
-  const revision=[content.manifest.index.sha256,content.manifest.assessment?.sha256||''].filter(Boolean).join(':');
-  const run=createDiagnostic(chosen,qualification,attempts,revision);await write('diagnostic',run.id,run,0);if(token!==generation||nav!==getNavigation())return;onNotice('');onNavigate('diagnostic',run.id);
+ function assessmentRow(id){
+  const saved=row(id);
+  if(!['diagnostic','mock'].includes(saved?.kind))throw Error('診断・模試の記録が見つかりません。');
+  return saved;
  }
- async function startMock(setId){
-  const ongoing=documents.some(r=>r.kind==='mock'&&r.payload.mockSet.id===setId&&r.payload.status==='in_progress');
-  if(ongoing&&!confirm('同じ模試が中断中です。中断した回は残して、新しい回を始めますか？'))return;
-  if(!navigator.onLine)throw new Error('新しい模試はオンラインで始めてください。中断した模試はオフラインで続けられます。');
-  const token=generation,nav=getNavigation();onNotice('模試の問題を準備しています。');
-  const [sets,variants]=await Promise.all([content.loadMockSets(),content.loadAssessments()]);if(token!==generation||nav!==getNavigation())return;
-  const set=sets.find(s=>s.id===setId),exposure=[...assessmentAttempts(),...documents.filter(r=>['diagnostic','mock'].includes(r.kind)).flatMap(r=>diagnosticExposure(r.payload))];
-  if(!set)throw new Error('この模試は現在の教材にありません。');
-  const byId=new Map(variants.map(q=>[q.id,q]));
-  const fixed=await Promise.all(set.slots.map(slot=>byId.get(slot.questionId)||content.ensure(slot.questionId)));
-  if(token!==generation||nav!==getNavigation())return;
-  if(fixed.some(q=>!studyAllowed(q)))throw new Error('法令改正のある問題を含むため、この模試は除外中です。');
-  const run=createMock(set,fixed,qualification,exposure,[content.manifest.mockSets.sha256,content.manifest.assessment?.sha256||content.manifest.index.sha256].join(':'));
-  await cacheImages(run.slots.map(s=>s.attempt.questionSnapshot));if(token!==generation||nav!==getNavigation())return;
-  await write('mock',run.id,run,0);if(token!==generation||nav!==getNavigation())return;onNotice('');onNavigate('diagnostic',run.id);
+ function resumeAssessment(id){
+  const {kind,payload:run}=assessmentRow(id);
+  onNavigate(sessionRoute(kind).view,run.id);
+  if(run.status!=='in_progress'||!navigator.onLine)return;
+  const token=generation;
+  cacheImages(run.slots.map(s=>s.attempt.questionSnapshot)).catch(()=>{
+   if(token===generation)onNotice('未保存の診断画像があります。オフラインにする前に接続を確認してください。');
+  });
+ }
+ async function startAssessment(kind,setId){
+  const mock=kind==='mock';
+  if(!mock&&!canStartDiagnostic(qualification,base,studyAllowed))throw Error('この資格の診断はまだ利用できません。通常学習は利用できます。');
+  if(mock&&documents.some(r=>r.kind==='mock'&&r.payload.mockSet.id===setId&&r.payload.status==='in_progress')
+    &&!confirm('同じ模試が中断中です。中断した回は残して、新しい回を始めますか？'))return;
+  if(!navigator.onLine)throw Error(mock?'新しい模試はオンラインで始めてください。中断した模試はオフラインで続けられます。':'新しい診断はオンラインで始めてください。中断した診断や通常学習はオフラインでも使えます。');
+  const token=generation,nav=getNavigation(),active=()=>token===generation&&nav===getNavigation();
+  onNotice(mock?'模試の問題を準備しています。':`診断の${diagnosticSize(qualification)}問を準備しています。`);
+  const [variants,sets]=await Promise.all([content.loadAssessments(),mock?content.loadMockSets():[]]);
+  if(!active())return;
+  const exposure=[...assessmentAttempts(),...documents.filter(r=>['diagnostic','mock'].includes(r.kind)).flatMap(r=>diagnosticExposure(r.payload))];
+  const {manifest}=content;
+  let run;
+  if(mock){
+   const set=sets.find(s=>s.id===setId);
+   if(!set)throw Error('この模試は現在の教材にありません。');
+   const byId=new Map(variants.map(q=>[q.id,q]));
+   const fixed=await Promise.all(set.slots.map(slot=>byId.get(slot.questionId)||content.ensure(slot.questionId)));
+   if(!active())return;
+   if(fixed.some(q=>!studyAllowed(q)))throw Error('法令改正のある問題を含むため、この模試は除外中です。');
+   const revision=[manifest.mockSets.sha256,manifest.assessment?.sha256||manifest.index.sha256].join(':');
+   run=createMock(set,fixed,qualification,exposure,revision);
+  }else{
+   const chosen=selectDiagnostic(base,qualification,exposure,Math.random,variants,studyAllowed);
+   await Promise.all(chosen.filter(q=>canUseQuestion(q,'practice')).map(q=>content.ensure(q.id)));
+   if(!active())return;
+   const revision=[manifest.index.sha256,manifest.assessment?.sha256||''].filter(Boolean).join(':');
+   run=createDiagnostic(chosen,qualification,exposure,revision);
+  }
+  await cacheImages(run.slots.map(s=>s.attempt.questionSnapshot));
+  if(!active())return;
+  await write(kind,run.id,run,0);
+  if(!active())return;
+  onNotice('');
+  onNavigate(sessionRoute(kind).view,run.id);
  }
 
  async function action(el){
@@ -120,13 +145,13 @@ export function createPlanningFeature({qualification,rootPath,getStore,getState,
     await write('planning','planning',next,Number(el.dataset.revision));editingWeek=null;editingMilestone=null;onUpdate();onNotice(action==='toggle-milestone'?'予定の完了状態を保存しました。':'目標・予定を削除しました。');
    }
    else if(action==='delete-phase'){const next=structuredClone(plan());next.phases=next.phases.filter(p=>p.id!==el.dataset.id);await write('planning','planning',next,Number(el.dataset.revision));editingPhaseId=null;}
-   else if(action==='start-diagnostic')await startDiagnostic();
-   else if(action==='start-mock')await startMock(el.dataset.set);
+   else if(action==='start-diagnostic')await startAssessment('diagnostic');
+   else if(action==='start-mock')await startAssessment('mock',el.dataset.set);
    else if(action==='mock-records')onNavigate('mock-records',el.dataset.set);
    else if(action==='mock-history')onNavigate('mocks');
-   else if(action==='resume-diagnostic'){const run=row(el.dataset.id)?.payload;if(!run)throw new Error('診断を見つけられません。');onNavigate('diagnostic',run.id);if(run.status==='in_progress'&&navigator.onLine){const token=generation;cacheImages(run.slots.map(s=>s.attempt.questionSnapshot)).catch(()=>{if(token===generation)onNotice('未保存の診断画像があります。オフラインにする前に接続を確認してください。');});}}
-   else if(action==='pause-diagnostic')onNavigate(row(getState().currentRunId)?.kind==='mock'?'mocks':'diagnostics');
-   else if(action==='workspace-copy-run'){const original=row(el.dataset.id);if(!original?.conflict)throw new Error('競合している診断がありません。');const run=structuredClone(original.payload),mapping=new Map(run.slots.map(s=>[s.id,crypto.randomUUID()]));run.id=crypto.randomUUID();run.slots.forEach(s=>s.id=mapping.get(s.id));run.responses=Object.fromEntries(Object.entries(run.responses).map(([id,value])=>[mapping.get(id),value]));await write(original.kind,run.id,run,0);await workspace.resolve(original.id,false);documents=await workspace.read();onChanged();onNavigate('diagnostic',run.id);}
+   else if(action==='resume-diagnostic')resumeAssessment(el.dataset.id);
+   else if(action==='pause-diagnostic')onNavigate(sessionRoute(assessmentRow(getState().currentRunId).kind).pause);
+   else if(action==='workspace-copy-run'){const original=row(el.dataset.id);if(!original?.conflict)throw new Error('競合している診断がありません。');const run=structuredClone(original.payload),mapping=new Map(run.slots.map(s=>[s.id,crypto.randomUUID()]));run.id=crypto.randomUUID();run.slots.forEach(s=>s.id=mapping.get(s.id));run.responses=Object.fromEntries(Object.entries(run.responses).map(([id,value])=>[mapping.get(id),value]));await write(original.kind,run.id,run,0);await workspace.resolve(original.id,false);documents=await workspace.read();onChanged();onNavigate(sessionRoute(original.kind).view,run.id);}
    else if(action==='workspace-local'||action==='workspace-remote'){await workspace.resolve(el.dataset.id,action==='workspace-local');documents=await workspace.read();onChanged();onUpdate();}
    else if(action==='diagnostic-zoom'){
     const activeRun=row(getState().currentRunId)?.payload,q=activeRun?.slots[activeRun.currentIndex].attempt.questionSnapshot,isFigure=el.dataset.index==='figure',index=Number(el.dataset.index),src=isFigure?q?.image:q?.sourceImages[index];if(!src)throw new Error('問題画像がありません。');
@@ -135,7 +160,7 @@ export function createPlanningFeature({qualification,rootPath,getStore,getState,
     const original=row(getState().currentRunId);if(!original)throw new Error('診断を見つけられません。');const run=structuredClone(original.payload);
     if(action==='end-diagnostic'){if(!confirm(`ここまでで${run.mode==='mock'?'模試':'診断'}を終了して結果を表示します。結果を見た後は、この回を再開できません。終了しますか？`))return true;finishDiagnostic(run);}
     else submitCurrentAssessment(run,{skip:action==='skip-diagnostic'});
-    await write(original.kind,run.id,run,original.localRevision);onNavigate('diagnostic',run.id);
+    await write(original.kind,run.id,run,original.localRevision);onNavigate(sessionRoute(original.kind).view,run.id);
    }
   }catch(error){onNotice(error.message);}finally{setBusy(false);}
   return true;

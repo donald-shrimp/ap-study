@@ -57,5 +57,15 @@ export function caseRecommendation(runs,{seed='cases'}={}){
 }
 export function validCaseScope(s,qualification,index=[]){
  const hasTopic=id=>qualification.topics.some(t=>t.id===id)||qualification.cases?.topics?.some(t=>t.id===id);
- return !!s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).every(k=>['examPartId','topicId','topicIds','packId','order','sessionId'].includes(k))&&qualification.examParts.some(p=>p.id===s.examPartId&&p.unit==='cases')&&['recommended','number'].includes(s.order)&&typeof s.sessionId==='string'&&/^[\w-]{1,100}$/.test(s.sessionId)&&(s.topicId===null||hasTopic(s.topicId))&&Array.isArray(s.topicIds)&&s.topicIds.length<=100&&new Set(s.topicIds).size===s.topicIds.length&&s.topicIds.every(hasTopic)&&(s.packId===null||index.some(e=>e.packId===s.packId))&&(s.order!=='number'||!!s.packId);
+ const keys=['examPartId','topicId','topicIds','packId','order','sessionId','returnView'];
+ if(!s||typeof s!=='object'||Array.isArray(s)||!Object.keys(s).every(k=>keys.includes(k)))return false;
+ return (s.returnView===undefined||s.returnView==='planning')
+   &&qualification.examParts.some(p=>p.id===s.examPartId&&p.unit==='cases')
+   &&['recommended','number'].includes(s.order)
+   &&typeof s.sessionId==='string'&&/^[\w-]{1,100}$/.test(s.sessionId)
+   &&(s.topicId===null||hasTopic(s.topicId))
+   &&Array.isArray(s.topicIds)&&s.topicIds.length<=100
+   &&new Set(s.topicIds).size===s.topicIds.length&&s.topicIds.every(hasTopic)
+   &&(s.packId===null||index.some(e=>e.packId===s.packId))
+   &&(s.order!=='number'||!!s.packId);
 }

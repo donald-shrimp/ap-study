@@ -21,6 +21,8 @@ for(const id of ['ap','fp2'])test(`${id}: explicit case catalog covers current s
  assert.equal(catalog.entries.length,cs.length);assert.deepEqual(new Set(catalog.entries.map(e=>e.caseId)),new Set(cs.map(c=>c.id)));
  assert.deepEqual(manifest.cases.index,catalog.entries);
  const scope={examPartId:q.examParts.find(p=>p.unit==='cases').id,topicId:null,topicIds:[],packId:catalog.entries[0].packId,order:'number',sessionId:'fixture'};
+ assert.equal(validCaseScope({...scope,returnView:'planning'},q,catalog.entries),true);
+ assert.equal(validCaseScope({...scope,returnView:'materials'},q,catalog.entries),false);
  assert.equal(validCaseScope(scope,q,catalog.entries),true);assert.equal(validCaseScope({...scope,order:'random'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,examPartId:'objective'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,topicIds:['unknown']},q,catalog.entries),false);

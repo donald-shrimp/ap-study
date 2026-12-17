@@ -2,15 +2,18 @@
 
 ## 共通学習プラットフォーム
 
-[実行計画](PLAN.md)の反復1〜3を実装し、反復4を進行中。2026-12-17、`origin/main` の `cd3116f` から作った `codex/shared-study-ui` で作業中。シェル版 `20261217-study-platform`。公開、マージ、既存記録の変更は未実施。`content/ap-b-case-explanations` の未統合の変更は含めていない。
+[実行計画](PLAN.md)の反復1〜4を実装。2026-12-17、`origin/main` の `cd3116f` から作った `codex/shared-study-ui` で作業中。シェル版 `20261217-session-navigation`。公開、マージ、既存記録の変更は未実施。`content/ap-b-case-explanations` の未統合の変更は含めていない。
 
 - [共通UI](design-system.md#共通部品の使い分け)に回答・結果・ホームの部品を整理し、大問は資格IDによらず分割表示する。教材照合のためWindowsでもハッシュ対象をLFに固定した。
 - `answer-grading.js` で入力・採点・支援による分類を共通化。UI共通化時点の `c0a2717` と17,441件を比較。採点差は0件。単一選択の複数値と固定枠不足のみ確定できなくなった。`learning-session.js` と `case-study.js` に確定・開示・自己評価・次の小問の判断を集約。未開示の評価は画面やAIに渡さない。
 - `storage/session-edits.js` が大問の連続入力、失敗時の下書き、再試行を管理。保存失敗後の再試行は元の版を使い、競合時に別の変更を上書きしない。画面は通知と再描画を担当する。
-- Firebase Emulatorを除くNode 329件、Chromeで通常学習・診断・模試・大問、FP実技160問274欄、保存失敗・再開・バックアップ、オフライン、320／390／1440pxの表示を確認。実アカウント同期とスマホ実機のキーボードは未確認。
+- Firebase Emulatorを除くNode 336件、Chromeで通常学習・診断・模試・大問、FP実技160問274欄、保存失敗・再開・バックアップ、オフライン、320／390／1440pxの表示を確認。実アカウント同期とスマホ実機のキーボードは未確認。
 - `study-queue.js` で通常問題と大問の範囲指定、番号順、中断記録の選択を共有。試験回に絞る前に中断中の教材を外すと候補が消える不具合を修正。合成資格の複数選択テストは端末の保存アダプターで確認するよう更新した。
 - 通常学習・診断・模試は `choiceAnswerState` で入力時と再開直後の選択状態・確定可否を揃えた。診断・模試は明示的なスキップだけ未回答で進める。AP診断30問・模試80問と合成資格40問で通常成績への混入がないことを確認。
-- 次は反復4の残り。`src/app.js` の `start` / `resume` から範囲・戻り先の組み立てを抽出し、`features/planning.js` の診断・模試と `features/written.js` の大問で開始・再開・中断の条件を照合する。出題済みの診断・模試は開始時の順序を固定する。`tests/selection-flow.py`、`case-study-navigation.py`、`common-flow.py` で計画・単語帳・分野への復帰と中断後の再開を再検証する。記録・同期の新契約と旧記録移行は反復5〜6。
+- `session-navigation.js` に通常学習の開始・再開、計画の科目と重点分野、中断先、解答後の戻り先を集約。大問は計画画面から始めた場合のみ学習範囲に `returnView: 'planning'` を保存。診断と模試は新規開始時の画像準備・保存・遷移を共有し、再開には開始時の出題順を使う。
+- 関連問題を中断し別の学習を挟むと戻り先を失う現象を再現・修正。`returnView` が `study` のとき `returnRunId` は元の取り組みID、`diagnostic` なら診断・模試の回のID。タブの元セッションが失われても元の取り組みから分野と入口を復元できる。失われたタブ内の全出題順までは復元しない。元の取り組みがなければホームに戻る。
+- `selection-flow.py` と `case-study-navigation.py` で関連問題・計画への復帰、試験回・分野の移動、再読込を確認。`common-flow.py` で合成資格の出題順固定と通常学習の成績分離も確認。
+- 次は反復5。`src/v2/records.js`、`src/v2/resources.js`、`src/storage/local.js`、`src/storage/workspace.js`、`src/domain/learning-state.js` を照合し、回答・支援・教材版、セッション、端末の再開位置を分ける。まず合成記録の保存・復元、所有者分離、競合をテストする。実データの移行判断は反復6に残す。
 
 2026-12-16。公開ファイルと照合した `main` の `7b1cf44` を基準に[画面の改善](ui-simplification-audit.md#2026-12-16の画面点検と改修)を選別した。開発ブランチは `codex/ui-main-1216`、この時点のシェル版は `20261216-study-navigation`。古い `content/ap-b-case-explanations` の作業ツリーには未統合の変更が多数ある。統合後のUI作業は最新の `main` から始める。
 
