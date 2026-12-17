@@ -89,3 +89,28 @@ test('診断の表示・スキップと回答を区別し、未表示枠を既�
  assert.equal(result.items[0].skipped,true);assert.equal(result.items[2].exposed,false);
  const next=createDiagnostic(chosen,q,diagnosticExposure(run));assert.equal(next.slots.find(s=>s.attempt.questionId===first).previouslySeen,true);assert.equal(next.slots.find(s=>s.attempt.questionId===unopened).previouslySeen,false);
 });
+
+test('試験回で絞ってから中断と新規を選び、範囲外の中断を再開しない',()=>{
+ const subset=questions.slice(0,2);
+ const scope={packId:'new'};
+ const options={qualification,questions:subset,scope,reviewInfo:noReview};
+ const same=paused(subset[0]),other=paused(subset[1]);
+ assert.equal(select({...options,attempts:[same]}).questionId,same.questionId);
+ assert.equal(chooseNextAction({...options,attempts:[other]}).kind,'question');
+ assert.equal(chooseNextAction({...options,attempts:[other,same]}).attemptId,same.id);
+ assert.equal(select({...options,scope:{packId:'missing'}}).kind,'unavailable');
+ assert.equal(select({...options,visitedQuestionIds:[same.questionId]}).kind,'unavailable');
+});
+
+test('番号順で中断中の先頭を飛ばさない。おすすめでは新規を優先する',()=>{
+ const first={...questions[0],number:2},second={...questions[3],number:10};
+ const options={questions:[second,first],attempts:[paused(first)]};
+ assert.equal(select({...options,scope:{packId:'new',order:'number'}}).questionId,first.id);
+ assert.equal(select({...options,scope:{packId:'new'}}).questionId,second.id);
+ const ordered={...options,qualification,reviewInfo:noReview,scope:{packId:'new',order:'number'}};
+ const next=select(ordered);
+ assert.equal(next.scope.packId,'new');
+ assert.equal(next.scope.order,'number');
+ assert.equal(chooseNextAction(ordered).attemptId,first.id);
+ assert.equal(chooseNextAction({...ordered,attempts:[paused(second)]}).questionId,first.id);
+});

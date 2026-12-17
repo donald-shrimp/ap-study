@@ -14,7 +14,7 @@ import {studyHomeHTML,historyHeadingHTML,emptyHistoryHTML,studyToolbarHTML,quest
 import {writtenReflectionHTML} from '../ui/written-reflection.js';
 import {mountWrittenSplit,writtenSplitPosition} from '../ui/written-split.js';
 import {esc,timeText} from '../utils.js';
-import {studyQueue,caseRecommendation,validCaseScope} from '../domain/study-queue.js';
+import {studyQueue,queueEntry,caseRecommendation,validCaseScope} from '../domain/study-queue.js';
 
 // Only omit known operational prompts. Keep the original question and its
 // polarity (e.g. 最も不適切) on the answer pane, including on small screens.
@@ -197,8 +197,28 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   if(first)first.focus();
  }
  async function resumeRun(run,scope=null){await flush();if(currentId!==run.id)resetReflection();currentId=run.id;if(scope)contexts[run.id]=scope;else contexts[run.id]??=newScope();view='study';checkpoint();onUpdate();}
- async function beginQueue(options={}){await flush();await refreshAvailability();const scope=newScope(options),pool=candidates(scope),pending=runs().filter(r=>r.progress.status!=='completed').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),selected=scope.order==='number'?pool[0]:pool.find(c=>!pending.some(r=>r.caseId===c.id))||pool[0];if(!selected)throw Error('この範囲には今解ける問題がありません。');const existing=pending.find(r=>r.caseId===selected.id);if(existing)await resumeRun(existing,scope);else await begin(selected.id,studyMode,scope);}
- async function nextCase(){await flush();const run=current();if(!run||run.progress.status!=='completed')throw Error('回答と評価を終えてから次へ進んでください。');await refreshAvailability();const scope=scopeFor(run)||newScope();contexts[run.id]=scope;const next=candidates(scope,true)[0];if(!next)throw Error('この範囲はここまでです。');const existing=runs().filter(r=>r.caseId===next.id&&r.progress.status!=='completed').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];if(existing)await resumeRun(existing,scope);else await begin(next.id,run.mode,scope);}
+ async function openQueueEntry(scope,mode,advance){
+  await refreshAvailability();
+  const entry=queueEntry(candidates(scope,advance),runs().filter(r=>r.progress.status!=='completed'),{
+   materialId:run=>run.caseId,
+   policy:advance||scope.order==='number'?'in-order':'prefer-unpaused'
+  });
+  if(!entry)throw Error(advance?'この範囲はここまでです。':'この範囲には今解ける問題がありません。');
+  if(entry.pending)await resumeRun(entry.pending,scope);
+  else await begin(entry.item.id,mode,scope);
+ }
+ async function beginQueue(options={}){
+  await flush();
+  await openQueueEntry(newScope(options),studyMode,false);
+ }
+ async function nextCase(){
+  await flush();
+  const run=current();
+  if(!run||run.progress.status!=='completed')throw Error('回答と評価を終えてから次へ進んでください。');
+  const scope=scopeFor(run)||newScope();
+  contexts[run.id]=scope;
+  await openQueueEntry(scope,run.mode,true);
+ }
  async function setView(next){await flush();view=next;checkpoint();onUpdate();}
  function focusFeedback(key){
   const target=key?document.getElementById('written-answer-'+key):document.querySelector('.written-answer h4');
