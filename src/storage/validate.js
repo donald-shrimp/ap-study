@@ -1,3 +1,4 @@
+import {practiceOutcome} from '../domain/answer-grading.js';
 import {validateLegalContext} from '../domain/legal-context.js';
 import {validChoiceFormat,isMultiple,chosenIds,matchesChoiceAnswer,validResponse,canSubmit} from '../domain/question-format.js';
 import {labels, complete} from '../domain/study.js';
@@ -85,7 +86,8 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
       if(complete(a)?!date(a.completedAt)||!Number.isInteger(a.hintsBeforeAnswer)||a.hintsBeforeAnswer<0||a.hintsBeforeAnswer>a.hintCount:a.completedAt!==null||a.hintsBeforeAnswer!==null)fail();
       if(!Array.isArray(a.hintEvents)||a.hintEvents.length!==a.hintCount||a.hintEvents.some((e,i)=>!e||e.step!==i+1||!date(e.at)||!['before','after'].includes(e.phase)))fail();
       const correct=matchesChoiceAnswer(q,chosenIds(a,q));
-      if(a.status==='correct'&&(!correct||a.hintsBeforeAnswer!==0||a.answerViewedBefore)||a.status==='assisted'&&(!correct||a.hintsBeforeAnswer===0||a.answerViewedBefore)||a.status==='incorrect'&&(!canSubmit(a,q)||correct||a.answerViewedBefore)||a.status==='revealed'&&!a.answerViewedBefore)fail();
+      if(complete(a)&&(practiceOutcome(correct,a.hintsBeforeAnswer,a.answerViewedBefore)!==a.status||
+        a.status==='incorrect'&&!canSubmit(a,q)))fail();
       ids.add(a.id);
     }
     if(s.currentId!==null&&!ids.has(s.currentId)||s.session.attemptIds.some(id=>!ids.has(id))||new Set(s.session.attemptIds).size!==s.session.attemptIds.length)fail();

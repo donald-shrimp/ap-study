@@ -1,4 +1,5 @@
-import {isMultiple,chosenIds,matchesChoiceAnswer,canonicalIds} from './question-format.js';
+import {practiceOutcome} from './answer-grading.js';
+import {isMultiple,chosenIds,matchesChoiceAnswer,changeSelection} from './question-format.js';
 import {now} from '../utils.js';
 import {canUseQuestion} from './content-policy.js';
 export const makeState = () => ({version:2, attempts:[], currentId:null, currentRunId:null, view:'home', settings:{largeText:false,textSize:100,paperMode:'all',lastEntry:'all',deskQuestionIds:[],excludeOutdated:true}, session:{attemptIds:[], topic:null}, readingNotes:{}, overrides:{}});
@@ -24,12 +25,9 @@ export function openHint(a, at=now()) {
  if(phase==='before'&&a.materialSnapshot.hints[a.hintCount-1].revealsAnswer)a.answerViewedBefore=true;
  return true;
 }
-export function gradeAttempt(a, answer) {
+export function gradeAttempt(a) {
  if(complete(a))return a.status;
- if(a.answerViewedBefore)return 'revealed';
- const question=a.questionSnapshot;
- const correct=question?matchesChoiceAnswer(question,chosenIds(a)):a.selected===answer;
- return correct?(a.hintCount?'assisted':'correct'):'incorrect';
+ return practiceOutcome(matchesChoiceAnswer(a.questionSnapshot,chosenIds(a)),a.hintCount,a.answerViewedBefore);
 }
 export function finalizeAttempt(a,status,at=now()) {
  if(complete(a))return false;
@@ -38,5 +36,5 @@ export function finalizeAttempt(a,status,at=now()) {
 
 export function toggleChoice(a,id,checked){
  const q=a.questionSnapshot;if(complete(a)||!isMultiple(q)||!q.choices.some(c=>c.id===id))return false;
- const selected=new Set(a.selectedChoiceIds||[]);if(checked)selected.add(id);else selected.delete(id);a.selectedChoiceIds=canonicalIds(q,[...selected]);return true;
+ a.selectedChoiceIds=changeSelection(q,a.selectedChoiceIds,id,checked);return true;
 }

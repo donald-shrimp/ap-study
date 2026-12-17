@@ -26,10 +26,14 @@ export function setCaseResponse(run,key,value,at=stamp()){
  run.responses[key]={value,submittedAt:null,answerViewedBefore:false};run.updatedAt=at;
 }
 export function submitCaseField(run,key,at=stamp(),{skip=false}={}){
- if(skip){if(run.responses[key]?.submittedAt)throw Error('確定した回答は変更できません。');run.responses[key]={value:'',submittedAt:null,answerViewedBefore:false,skipped:true};}
- const slot=caseFields(run.material).find(x=>x.key===key),response=run.responses[key];if(!slot||!response||!response.skipped&&!canSubmitCaseField(slot.field,response.value)||response.submittedAt)throw Error('回答を入力してください。');
- response.submittedAt=at;run.progress.submittedFieldKeys.push(key);response.answerViewedBefore=!!run.assistance.firstAnswerViewedAt;
+ const slot=caseFields(run.material).find(x=>x.key===key);
+ if(!slot)throw Error('回答欄が見つかりません。');
+ if(run.responses[key]?.submittedAt)throw Error('確定した回答は変更できません。');
+ const response=skip?{value:'',answerViewedBefore:false,skipped:true}:run.responses[key];
+ if(!skip&&(!response||!canSubmitCaseField(slot.field,response.value)))throw Error('回答を入力してください。');
  const outcome=evaluateCaseField(slot.field,response);
+ run.responses[key]=response;
+ response.submittedAt=at;run.progress.submittedFieldKeys.push(key);response.answerViewedBefore=!!run.assistance.firstAnswerViewedAt;
  if(outcome)run.evaluations[key]={source:'automatic',outcome,at,assisted:response.answerViewedBefore};
  updateCaseStatus(run,at);return response;
 }

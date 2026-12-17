@@ -400,7 +400,7 @@ main.addEventListener('click',async e=>{
     if(!openHint(a))return;
     const y=window.scrollY;save();render(false);const hints=document.querySelector('.result-hints');if(hints)hints.open=true;window.scrollTo(0,y); const shown=document.querySelectorAll('.hint-box');shown[shown.length-1]?.focus({preventScroll:true});
   }
-  else if(action==='submit'&&a&&!complete(a)&&canSubmit(a)) { finish(gradeAttempt(a,question(a.questionId).answer)); }
+  else if(action==='submit'&&a&&!complete(a)&&canSubmit(a)) { finish(gradeAttempt(a)); }
   else if(action==='reveal'&&a&&!complete(a)) { a.answerViewedBefore=true;finish('revealed'); }
   else if(action==='edit') openEditor(el.dataset.id);
   else if(action==='export-materials') {await content.loadAll();download(base.map(q=>question(q.id)),`${qualification.id}-study-questions.json`);}

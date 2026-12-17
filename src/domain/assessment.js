@@ -1,4 +1,4 @@
-import {isMultiple,validResponse,canonicalIds,canSubmitIds,matchesChoiceAnswer} from './question-format.js';
+import {isMultiple,validResponse,changeSelection,canSubmitIds,matchesChoiceAnswer} from './question-format.js';
 import {createAttempt,selectAnswer,finalizeAttempt,toggleChoice} from './study.js';
 import {questionFamily,questionKind,canUseQuestion} from './content-policy.js';
 import {validAssessmentSize,validSelectionPolicy,diagnosticPolicy} from './assessment-policy.js';
@@ -80,7 +80,7 @@ export function validateAssessment(run,qualification,validateAttempt,{size,diagn
 
 export function chooseAssessment(run,id,checked=true){
  if(run.status!=='in_progress'||Object.hasOwn(run.responses,run.slots[run.currentIndex].id))throw Error('この回答は確定しています。');
- const q=run.slots[run.currentIndex].attempt.questionSnapshot;if(!q.choices.some(c=>c.id===id))throw Error('選択肢を確認できません。');
- if(!isMultiple(q)){run.currentChoiceId=id;return;}
- const ids=new Set(run.currentChoiceId||[]);if(checked)ids.add(id);else ids.delete(id);run.currentChoiceId=canonicalIds(q,[...ids]);
+ const q=run.slots[run.currentIndex].attempt.questionSnapshot;
+ const ids=changeSelection(q,run.currentChoiceId,id,checked);
+ run.currentChoiceId=isMultiple(q)?ids:ids[0];
 }
