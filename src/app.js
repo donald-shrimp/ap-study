@@ -5,7 +5,8 @@ import {requiredQuestionAssets} from './domain/offline-assets.js';
 import {createWrittenFeature} from './features/written.js';
 import {buildWrittenAIPrompt} from './domain/case-study.js';
 import {buildAIPrompt} from './features/ai-handoff.js';
-import {encodeState,decodeState,mergeBackupState} from './v2/records.js';
+import {encodeState,decodeState,serializeBackup,MAX_BACKUP_BYTES} from './storage/backup.js';
+import {mergeBackupState} from './storage/merge-backup.js';
 import {isMultiple,chosenIds} from './domain/question-format.js';
 import {canUseQuestion} from './domain/content-policy.js';
 import {trendDetailHTML} from './ui/learning-trend.js';
@@ -142,9 +143,10 @@ async function useLatestHints() {
 }
 function notice(message) { if($('#settings-dialog').open){$('#settings-status').textContent=message;return;}$('#notice').textContent = message; $('#notice').hidden = !message; }
 let saves=Promise.resolve(),saveVersion=0,recordMaintenance=null,saveFailureNotice=null;
-function save(options={}) {
+function save({progressChanged=true,...options}={}) {
   if(recordMaintenance)return Promise.resolve(false);
-  rebuildProgress();const version=++saveVersion;
+  if(progressChanged)rebuildProgress();
+  const version=++saveVersion;
   if (corruptRaw !== null) { setSyncStatus('local','error',new Error('保存済みの記録を読み取れません。'));notice('保存データを読み取れませんでした。設定から書き出すか、読み込み・初期化で復旧できます。元の記録は上書きしていません。'); return Promise.resolve(false); }
   $('#save-state').textContent='保存中…';
   const operation=store.write(state,options).then(async result=>{
@@ -152,8 +154,13 @@ function save(options={}) {
       const local=state.attempts.find(a=>a.id===before);if(local){local.id=after;local.continuationOf=before;local.continuedAt=result.attempts.find(a=>a.id===after)?.continuedAt||now();}
       if(state.currentId===before)state.currentId=after;state.session.attemptIds=state.session.attemptIds.map(id=>id===before?after:id);
     }
-    const ids=new Set(state.attempts.map(a=>a.id));for(const a of result.attempts)if(!ids.has(a.id)){state.attempts.push(a);ids.add(a.id);}
-    state.attempts.sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id));rebuildProgress();
+    if(!options.changedAttempts||Object.keys(result.remap).length){
+      const ids=new Set(state.attempts.map(a=>a.id));let added=false;
+      for(const a of result.attempts)if(!ids.has(a.id)){state.attempts.push(a);ids.add(a.id);added=true;}
+      if(added||Object.keys(result.remap).length){
+        state.attempts.sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id));rebuildProgress();
+      }
+    }
     if(version===saveVersion){storageOK=true;$('#save-state').textContent='この端末に保存済み';setSyncStatus('local','synced');if(saveFailureNotice){for(const id of ['notice','settings-status'])if($('#'+id).textContent===saveFailureNotice){$('#'+id).textContent='';if(id==='notice')$('#'+id).hidden=true;}saveFailureNotice=null;}}
     if(result.learningChanges?.length){await learning?.accept(result.learningChanges);account?.learningChanged();}
     account?.changed();
@@ -259,7 +266,7 @@ async function start(id, options=null, previous=state.session) {
   state.session.attemptIds.push(a.id);
   state.view=sessionRoute('practice').view;
   const clears=learning?.clearDeferredOperations(q.id)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===q.id)old.deferred=false;state.session.excludedQuestionIds=state.session.excludedQuestionIds.filter(id=>id!==q.id);}
-  await save({learningOperations:[learning?.contextOperation(a),...clears].filter(Boolean)});render();return a;
+  await save({changedAttempts:clears.length?undefined:old&&!complete(old)?[old,a]:[a],progressChanged:false,learningOperations:[learning?.contextOperation(a),...clears].filter(Boolean)});render();return a;
   }catch(error){notice(error.message);}finally{opening=false;if(token===navigation)main.setAttribute('aria-busy','false');if(token===navigation&&$('#notice').textContent==='教材を読み込んでいます。')notice('');}
 }
 async function resume(id) {
@@ -324,7 +331,7 @@ async function returnFromDirect() {
 
 function finish(status) {
   const a=current(); if(!a || complete(a)) return;
-  finalizeAttempt(a,status);const clears=learning?.clearDeferredOperations(a.questionId)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===a.questionId)old.deferred=false;state.session.excludedQuestionIds=(state.session.excludedQuestionIds||[]).filter(q=>q!==a.questionId);}save({learningOperations:clears});render(false);
+  finalizeAttempt(a,status);const clears=learning?.clearDeferredOperations(a.questionId)||[];if(clears.length){for(const old of state.attempts)if(old.questionId===a.questionId)old.deferred=false;state.session.excludedQuestionIds=(state.session.excludedQuestionIds||[]).filter(q=>q!==a.questionId);}save({changedAttempts:clears.length?undefined:[a],learningOperations:clears});render(false);
   $('#result-heading')?.focus({preventScroll:true}); $('#result')?.scrollIntoView({block:'start'});
 }
 
@@ -433,7 +440,7 @@ main.addEventListener('click',async e=>{
   else if(action==='end'){state.currentId=null;go('home');}
   else if(action==='hint'&&a) {
     if(!openHint(a))return;
-    const y=window.scrollY;save();render(false);const hints=document.querySelector('.result-hints');if(hints)hints.open=true;window.scrollTo(0,y); const shown=document.querySelectorAll('.hint-box');shown[shown.length-1]?.focus({preventScroll:true});
+    const y=window.scrollY;save({changedAttempts:[a],progressChanged:false});render(false);const hints=document.querySelector('.result-hints');if(hints)hints.open=true;window.scrollTo(0,y); const shown=document.querySelectorAll('.hint-box');shown[shown.length-1]?.focus({preventScroll:true});
   }
   else if(action==='submit'&&a&&practiceAnswerState(a).canSubmit) { finish(gradeAttempt(a)); }
   else if(action==='reveal'&&a&&!complete(a)) { a.answerViewedBefore=true;finish('revealed'); }
@@ -460,7 +467,7 @@ main.addEventListener('change',async e=>{
   const a=current();if(!a||complete(a))return;
   if(e.target.name==='answer') {if(isMultiple(a.questionSnapshot))toggleChoice(a,a.questionSnapshot.choices[Number(e.target.value)].id,e.target.checked);else selectAnswer(a,Number(e.target.value),question(a.questionId));$('[data-action="submit"]').disabled=!practiceAnswerState(a).canSubmit;}
   else if(e.target.id==='confidence') a.confidence=e.target.checked;
-  a.updatedAt=now();save();
+  a.updatedAt=now();save({changedAttempts:[a],progressChanged:false});
 });
 $('#catalog-form')?.addEventListener('submit',e=>e.preventDefault());
 main.addEventListener('submit',async e=>{if(['catalog-form','exam-form','phase-form'].includes(e.target.id)||e.target.dataset.planningForm)e.preventDefault();await planner?.submit(e.target);});
@@ -508,7 +515,16 @@ $('#settings-dialog').addEventListener('change',async e=>{
 $('#text-smaller').addEventListener('click',()=>changeTextSize(Math.max(50,(state.settings.textSize??100)-10)));
 $('#text-larger').addEventListener('click',()=>changeTextSize(Math.min(140,(state.settings.textSize??100)+10)));
 $('#text-reset').addEventListener('click',()=>changeTextSize(100));
-$('#export-state').addEventListener('click',async()=>{const target=store,token=navigation;await personal?.flush();await written?.flush({allowUncommitted:true});await saves;if(target!==store||token!==navigation){notice('保存先が変わりました。もう一度書き出してください。');return;}download(corruptRaw??{...encodeState({...state,workspaceBackup:planner?.backup(),learningBackup:learning?.backup(),writtenBackup:written?.backup()})},`${qualification.id}-study-record-${day(now())}.json`,corruptRaw!==null);});
+$('#export-state').addEventListener('click',async()=>{
+ const target=store,token=navigation;
+ try{
+  await personal?.flush();await written?.flush({allowUncommitted:true});await saves;
+  if(target!==store||token!==navigation){notice('保存先が変わりました。もう一度書き出してください。');return;}
+  const text=corruptRaw??serializeBackup(encodeState({...state,workspaceBackup:planner?.backup(),
+   learningBackup:learning?.backup(),writtenBackup:written?.backup()},qualification.id));
+  download(text,`${qualification.id}-study-record-${day(now())}.json`,true);
+ }catch(error){notice('学習記録を書き出せませんでした。'+error.message);}
+});
 // Full record replacement is guest-only. Keep navigation, background saves and
 // owner changes behind this short maintenance barrier, then display committed data.
 async function maintainRecords(operation){
@@ -527,14 +543,14 @@ $('#import-state').addEventListener('change',async e=>{
  const file=e.target.files[0];if(!file)return;
  try{await maintainRecords(async()=>{
   const target=store,identity=await target.identity(),signedIn=identity.owner.startsWith('uid:');
-  if(file.size>64*1024*1024)throw new Error('ファイルが大きすぎます。64MB以下の学習記録を選んでください。');
+  if(file.size>MAX_BACKUP_BYTES)throw new Error('ファイルが大きすぎます。64MB以下の学習記録を選んでください。');
   const value=JSON.parse(await file.text());
   if(value?.format==='hitomon-diagnostics'){
    await saves;
    await planner.importDiagnosticBackup(value);
    return;
   }
-  let candidate=validateState(decodeState(value)),workspaceBackup=candidate.workspaceBackup,writtenBackup=candidate.writtenBackup;delete candidate.writtenBackup;planner?.validateBackup(workspaceBackup);written?.validateBackup(writtenBackup);learning?.validateBackup(candidate.learningBackup,candidate.attempts);
+  let candidate=validateState(decodeState(value,qualification.id)),workspaceBackup=candidate.workspaceBackup,writtenBackup=candidate.writtenBackup;delete candidate.writtenBackup;planner?.validateBackup(workspaceBackup);written?.validateBackup(writtenBackup);learning?.validateBackup(candidate.learningBackup,candidate.attempts);
   if(signedIn){candidate={...mergeBackupState(state,candidate),workspaceBackup,writtenBackup,learningBackup:candidate.learningBackup};if(!confirm('新形式のバックアップをこのアカウントへ追加します。既存の学習記録・計画は保持します。取り込みますか？'))return;}else if((state.attempts.length||corruptRaw!==null)&&!confirm('通常演習の記録と教材編集を、ファイルの内容で置き換えます。計画・診断・模試は追加し、既存のものは残します。先に書き出して保管してください。読み込みますか？'))return;
   await personal?.flush();await saves;if(store!==target)throw new Error('保存先が変わりました。記録は変更していません。');
   const learningOperations=learning?.restoreOperations(candidate.learningBackup)||[];delete candidate.workspaceBackup;delete candidate.learningBackup;delete candidate.writtenBackup;if(candidate.view==='flashcards')candidate.view='home';
@@ -554,8 +570,8 @@ $('#close-editor').addEventListener('click',()=>$('#editor-dialog').close());
 $('#editor-form').addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);const q=question(editId);const changes={enrichment:'personal',hintStatus:'individual',hints:q.hints.map((h,i)=>({...h,text:String(f.get(`hint${i}`)).trim(),revealsAnswer:f.has(`reveal${i}`)})),revision:now()};for(const k of ['summary','explanation','takeaway'])changes[k]=String(f.get(k)).trim();if(changes.hints.some(h=>!h.text)||!changes.explanation){alert('空欄を埋めてから保存してください。');return;}state.overrides[editId]=changes;save();$('#editor-dialog').close();render(false);});
 $('#reset-material').addEventListener('click',()=>{if(!confirm('この問題のヒントと解説を、初期教材に戻しますか？'))return;delete state.overrides[editId];save();$('#editor-dialog').close();render(false);});
 let scrollTimer;
-window.addEventListener('scroll',()=>{if(isWritten()){clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>written?.trackPageScroll(),200);return;}if(state.view!=='study')return;clearTimeout(scrollTimer);const attemptId=state.currentId;scrollTimer=setTimeout(()=>{if(state.view!=='study'||state.currentId!==attemptId)return;const a=current();if(a){a.scrollY=window.scrollY;save();}},200);},{passive:true});
-function saveScroll(){if(isWritten()){written?.trackPageScroll();written?.flush().catch(e=>notice(e.message));return;}if(state.view==='study'&&current()){current().scrollY=window.scrollY;save();}}
+window.addEventListener('scroll',()=>{if(isWritten()){clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>written?.trackPageScroll(),200);return;}if(state.view!=='study')return;clearTimeout(scrollTimer);const attemptId=state.currentId;scrollTimer=setTimeout(()=>{if(state.view!=='study'||state.currentId!==attemptId)return;const a=current();if(a){a.scrollY=window.scrollY;save({changedAttempts:[a],progressChanged:false});}},200);},{passive:true});
+function saveScroll(){if(isWritten()){written?.trackPageScroll();written?.flush().catch(e=>notice(e.message));return;}if(state.view==='study'&&current()){current().scrollY=window.scrollY;save({changedAttempts:[current()],progressChanged:false});}}
 window.addEventListener('pagehide',saveScroll);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveScroll();});
 async function switchOwner(owner,{restore=false}={}){

@@ -1,4 +1,4 @@
-"""A/B isolation, canonical persistence, independent UI, offline resume and v2 backup."""
+"""A/B isolation, canonical persistence, independent UI, offline resume and v3 backup."""
 import json,shutil,tempfile,os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -51,13 +51,13 @@ with sync_playwright() as p:
  # New backups serialize only stable vector responses for choice records.
  page.locator('#settings-button').click();open_data_management(page)
  with page.expect_download() as event:page.locator('#export-state').click()
- download=event.value;path=ARTIFACTS/'v2-backup.json';download.save_as(str(path));backup=json.loads(path.read_text());assert backup['version']==2 and backup['format']=='hitomon-study-state' and 'attempts' not in backup;assert len(backup['writtenBackup']['runs'])==2 and len(backup['records'])==1;assert 'answer' not in backup['records'][0]['material'];page.get_by_role('button',name='設定を閉じる').click()
+ download=event.value;path=ARTIFACTS/'v3-backup.json';download.save_as(str(path));backup=json.loads(path.read_text());assert backup['version']==3 and backup['format']=='hitomon-study-state' and 'attempts' not in backup;assert len(backup['writtenBackup']['runs'])==2 and len(backup['records'])==1;assert 'answer' not in backup['materials'][backup['records'][0]['materialIndex']]['question'];page.get_by_role('button',name='設定を閉じる').click()
  # Verify raw IndexedDB payloads and durable outbox use the same canonical format.
  raw=page.evaluate('''async()=>{const name='hitomon:/:records-v2',db=await new Promise((ok,no)=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});try{const t=db.transaction(['attempts','outbox']),all=n=>new Promise(ok=>{const r=t.objectStore(n).getAll();r.onsuccess=()=>ok(r.result);});return {records:await all('attempts'),outbox:await all('outbox')};}finally{db.close();}}''');assert raw['records'] and all(r['data']['format']=='hitomon-learning-record' for r in raw['records']);assert all(r['payload']['format']=='hitomon-learning-record' for r in raw['outbox'])
  # PWA must retain new modules and the case/material/checkpoint when offline.
  page.evaluate('async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(ok=>navigator.serviceWorker.addEventListener("controllerchange",ok,{once:true}));}');ctx.set_offline(True);page.reload();page.locator('.written-items').wait_for();assert cases(page)[-1]['progress']['status']=='completed';target(page,'objective');page.locator('.study-entrance[data-paper-mode=all]').click();page.locator('[data-action=submit]').wait_for();assert state(page)['currentId']==aid;ctx.set_offline(False)
- # Import a v2 file into a new device and restore B and A simultaneously.
+ # Import a v3 file into a new device and restore B and A simultaneously.
  fresh=b.new_context(viewport={'width':390,'height':844});other=fresh.new_page();other.on('dialog',lambda d:d.accept());other.goto(URL);other.locator('.quick-start').wait_for();other.locator('#settings-button').click();open_data_management(other);other.locator('#import-state').set_input_files(str(path));other.get_by_text('学習記録を読み込みました。',exact=False).wait_for();other.get_by_role('button',name='設定を閉じる').click();assert len(state(other)['attempts'])==1 and len(cases(other))==2;target(other,'written');nav(other,'history');other.get_by_text('評価の内訳',exact=True).click();assert '自己評価' in other.locator('#main').inner_text();target(other,'objective');assert not other.locator('.written-answer').count()
  assert not errors,errors;b.close()
-print('PASS A/B checkpoints and record separation / 320/390/1440/2560 / early completion excluded / 8 fields and self rating / unaided case / AI scope / canonical IndexedDB and outbox / v2 Export+Import / offline A+B')
+print('PASS A/B checkpoints and record separation / 320/390/1440/2560 / early completion excluded / 8 fields and self rating / unaided case / AI scope / canonical IndexedDB and outbox / v3 Export+Import / offline A+B')
 print('Artifacts:',ARTIFACTS)

@@ -15,5 +15,3 @@ export function decodeResource(kind,p){
 }
 export function encodeResourceRow(row){if(!row?.kind||!row.payload)return row;return {...row,payload:encodeResource(row.kind,row.payload),...(row.conflict?{conflict:{...row.conflict,payload:encodeResource(row.kind,row.conflict.payload)}}:{})};}
 export function decodeResourceRow(row){if(Array.isArray(row))return row.map(decodeResourceRow);if(!row?.kind||!row.payload)return row;return {...row,payload:decodeResource(row.kind,row.payload),...(row.conflict?{conflict:{...row.conflict,payload:decodeResource(row.kind,row.conflict.payload)}}:{})};}
-export function encodeWorkspaceBackup(value){if(!value)return value;return {...value,runs:value.runs.map(r=>encodeResource(r.mode==='mock'?'mock':'diagnostic',r))};}
-export function decodeWorkspaceBackup(value){if(!value)return value;if(value.version!==2)throw Error('旧形式の計画・受験記録は変換ツールで変換してください。');return {...value,runs:value.runs.map(r=>decodeResource(r.mode==='mock'?'mock':'diagnostic',r))};}
