@@ -17,6 +17,18 @@ def state(page):
     page.wait_for_function('document.querySelector("#main").getAttribute("aria-busy")!=="true" && document.querySelector("#save-state").textContent!=="保存中…"')
     return page.evaluate(READ_STATE)
 
+def workspace_rows(page):
+    return page.evaluate("""async()=>{
+        const root=new URL('.',document.baseURI),id=document.documentElement.dataset.qualification||'ap';
+        const {createLocalStore}=await import(new URL('src/storage/local.js',root));
+        const {createWorkspaceStore}=await import(new URL('src/storage/workspace.js',root));
+        const store=createLocalStore({qualificationId:id,rootPath:root.pathname});
+        try {
+            const workspace=createWorkspaceStore({...await store.identity(),rootPath:root.pathname,validate:(_kind,payload)=>payload});
+            try {return await workspace.read();} finally {await workspace.close();}
+        } finally {await store.close();}
+    }""")
+
 def write_state(page, value):
     state(page)
     page.evaluate(WRITE_STATE, value)
