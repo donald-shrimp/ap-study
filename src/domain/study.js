@@ -1,6 +1,6 @@
-import {answerState,reviewOpen} from './learning-session.js';
+import {reviewOpen} from './learning-session.js';
 import {practiceOutcome} from './answer-grading.js';
-import {isMultiple,chosenIds,matchesChoiceAnswer,changeSelection} from './question-format.js';
+import {choiceAnswerState,isMultiple,chosenIds,matchesChoiceAnswer,changeSelection} from './question-format.js';
 import {now} from '../utils.js';
 import {canUseQuestion} from './content-policy.js';
 export const makeState = () => ({version:2, attempts:[], currentId:null, currentRunId:null, view:'home', settings:{largeText:false,textSize:100,paperMode:'all',lastEntry:'all',deskQuestionIds:[],excludeOutdated:true}, session:{attemptIds:[], topic:null}, readingNotes:{}, overrides:{}});
@@ -26,9 +26,10 @@ export function openHint(a, at=now()) {
  if(phase==='before'&&a.materialSnapshot.hints[a.hintCount-1].revealsAnswer)a.answerViewedBefore=true;
  return true;
 }
-export function practiceAnswerState(attempt) {
- const submitted=complete(attempt);
- return answerState({submitted,viewed:submitted,evaluated:submitted},reviewOpen({timing:'immediate'}));
+export function practiceAnswerState(attempt,q=attempt.questionSnapshot) {
+ return choiceAnswerState(q,chosenIds(attempt,q),{
+  submitted:complete(attempt),open:reviewOpen({timing:'immediate'}),editable:true
+ });
 }
 export function gradeAttempt(a) {
  if(complete(a))return a.status;

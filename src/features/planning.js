@@ -1,6 +1,6 @@
 import {requiredQuestionAssets} from '../domain/offline-assets.js';
 import {decodeResource} from '../v2/resources.js';
-import {chooseAssessment} from '../domain/assessment.js';
+import {chooseAssessment,submitCurrentAssessment} from '../domain/assessment.js';
 import {canUseQuestion} from '../domain/content-policy.js';
 import {setSyncStatus,workspaceStatusHTML} from '../ui/sync-status.js';
 import {planRevisionHTML} from '../ui/plan-history.js';
@@ -9,7 +9,7 @@ import {createMock,validateMock,mockResult} from '../domain/mock.js';
 import {createWorkspaceStore,MAX_WORKSPACE_BYTES} from '../storage/workspace.js';
 import {createPlanningDrafts} from '../ui/planning-drafts.js';
 import {blankPlan,validatePlan,parsePlan,examPartsFor,studySummary,aiPrompt,CONTEXT_FIELDS,dateInZone,goalUnit} from '../domain/planning.js';
-import {selectDiagnostic,createDiagnostic,submitDiagnostic,finishDiagnostic,diagnosticAttempts,diagnosticExposure,diagnosticResult,validateDiagnostic} from '../domain/diagnostic.js';
+import {selectDiagnostic,createDiagnostic,finishDiagnostic,diagnosticAttempts,diagnosticExposure,diagnosticResult,validateDiagnostic} from '../domain/diagnostic.js';
 import {createPlanningViews} from '../ui/planning.js';
 import {canStartDiagnostic} from '../domain/qualification-features.js';
 import {diagnosticSize} from '../domain/assessment-policy.js';
@@ -134,7 +134,7 @@ export function createPlanningFeature({qualification,rootPath,getStore,getState,
    }else{
     const original=row(getState().currentRunId);if(!original)throw new Error('診断を見つけられません。');const run=structuredClone(original.payload);
     if(action==='end-diagnostic'){if(!confirm(`ここまでで${run.mode==='mock'?'模試':'診断'}を終了して結果を表示します。結果を見た後は、この回を再開できません。終了しますか？`))return true;finishDiagnostic(run);}
-    else submitDiagnostic(run,action==='skip-diagnostic'?null:run.currentChoiceId);
+    else submitCurrentAssessment(run,{skip:action==='skip-diagnostic'});
     await write(original.kind,run.id,run,original.localRevision);onNavigate('diagnostic',run.id);
    }
   }catch(error){onNotice(error.message);}finally{setBusy(false);}

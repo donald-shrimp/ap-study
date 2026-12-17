@@ -6,14 +6,14 @@ import {createWrittenFeature} from './features/written.js';
 import {buildWrittenAIPrompt} from './domain/case-study.js';
 import {buildAIPrompt} from './features/ai-handoff.js';
 import {encodeState,decodeState,mergeBackupState} from './v2/records.js';
-import {isMultiple,canSubmit,chosenIds} from './domain/question-format.js';
+import {isMultiple,chosenIds} from './domain/question-format.js';
 import {canUseQuestion} from './domain/content-policy.js';
 import {trendDetailHTML} from './ui/learning-trend.js';
 import {createPersonalFeature} from './features/personal.js';
 import {createLearningFeature} from './features/learning.js';
 import {initPWA, savedAssetURLs} from '../pwa.js';
 import {$,esc,now,day,dateText,timeText} from './utils.js';
-import {makeState,complete,labels,hintTotal,enriched,hintKind,createAttempt,openHint,gradeAttempt,finalizeAttempt,selectAnswer,toggleChoice} from './domain/study.js';
+import {makeState,complete,practiceAnswerState,labels,hintTotal,enriched,hintKind,createAttempt,openHint,gradeAttempt,finalizeAttempt,selectAnswer,toggleChoice} from './domain/study.js';
 import {createProgress} from './domain/review.js';
 import {learningFields,learningTrend} from './domain/analytics.js';
 import {allowsQuestion,contextLabel,attemptEntryMode} from './domain/study-context.js';
@@ -400,7 +400,7 @@ main.addEventListener('click',async e=>{
     if(!openHint(a))return;
     const y=window.scrollY;save();render(false);const hints=document.querySelector('.result-hints');if(hints)hints.open=true;window.scrollTo(0,y); const shown=document.querySelectorAll('.hint-box');shown[shown.length-1]?.focus({preventScroll:true});
   }
-  else if(action==='submit'&&a&&!complete(a)&&canSubmit(a)) { finish(gradeAttempt(a)); }
+  else if(action==='submit'&&a&&practiceAnswerState(a).canSubmit) { finish(gradeAttempt(a)); }
   else if(action==='reveal'&&a&&!complete(a)) { a.answerViewedBefore=true;finish('revealed'); }
   else if(action==='edit') openEditor(el.dataset.id);
   else if(action==='export-materials') {await content.loadAll();download(base.map(q=>question(q.id)),`${qualification.id}-study-questions.json`);}
@@ -423,7 +423,7 @@ main.addEventListener('change',async e=>{
   if(await planner?.change(e.target))return;
   if(e.target.closest('#catalog-form'))return;
   const a=current();if(!a||complete(a))return;
-  if(e.target.name==='answer') {if(isMultiple(a.questionSnapshot))toggleChoice(a,a.questionSnapshot.choices[Number(e.target.value)].id,e.target.checked);else selectAnswer(a,Number(e.target.value),question(a.questionId));$('[data-action="submit"]').disabled=!canSubmit(a);}
+  if(e.target.name==='answer') {if(isMultiple(a.questionSnapshot))toggleChoice(a,a.questionSnapshot.choices[Number(e.target.value)].id,e.target.checked);else selectAnswer(a,Number(e.target.value),question(a.questionId));$('[data-action="submit"]').disabled=!practiceAnswerState(a).canSubmit;}
   else if(e.target.id==='confidence') a.confidence=e.target.checked;
   a.updatedAt=now();save();
 });

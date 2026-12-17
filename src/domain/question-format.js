@@ -1,3 +1,4 @@
+import {answerState} from './learning-session.js';
 import {gradeValues,canSubmitValues} from './answer-grading.js';
 
 // Format is independent of purpose/provenance. Free text is draft-only for now.
@@ -16,6 +17,12 @@ export function validResponse(q,value,{empty=false}={}){
 export function canSubmitIds(q,ids){
  const count=!isMultiple(q)?1:q.selection?.mode==='exact'?q.selection.count:undefined;
  return canSubmitValues(ids,count);
+}
+// Choice questions are automatically evaluated. Reopening the screen must
+// yield the same controls as selecting the same choices on a fresh screen.
+export function choiceAnswerState(q,ids,{submitted,open,editable}) {
+ const progress=answerState({submitted,viewed:submitted&&open,evaluated:submitted},open);
+ return {...progress,selectedIds:[...ids],canSubmit:editable&&!submitted&&canSubmitIds(q,ids)};
 }
 export function changeSelection(q,ids,id,checked){
  if(!q.choices.some(choice=>choice.id===id))throw Error('選択肢を確認できません。');

@@ -6,7 +6,8 @@ import {canSubmitCaseField,evaluateCaseField} from '../src/domain/case-field.js'
 import {createCaseRun,submitCaseField,setCaseResponse,caseProgress,caseResponse,
   answerCaseField,moveToCaseItem,startCaseReview,rateCaseField,mayViewCaseExplanation} from '../src/domain/case-study.js';
 import {reviewOpen,sessionProgress} from '../src/domain/learning-session.js';
-import {assessmentReviewOpen} from '../src/domain/assessment.js';
+import {practiceAnswerState} from '../src/domain/study.js';
+import {assessmentReviewOpen,assessmentSlot,submitCurrentAssessment,chooseAssessment} from '../src/domain/assessment.js';
 
 const choices = ['a','b','c'].map(id => ({id,label:id.toUpperCase(),text:id}));
 const multi = {choices,type:'multipleChoice',correctChoiceIds:['a','b'],selection:{mode:'exact',count:2}};
@@ -125,4 +126,54 @@ test('finished and submitted have separate meanings for assessment and practice'
   const locked=sessionProgress([item],{timing:'after-finish'});
   assert.equal(locked.states.get('answer').shown,false);
   assert.equal(locked.reviewed,false);
+});
+
+function choiceRun() {
+  return {
+    status:'in_progress',currentIndex:0,currentChoiceId:null,size:2,responses:{},
+    slots:['first','second'].map(id=>({id,attempt:{questionSnapshot:multi}}))
+  };
+}
+
+test('practice and paused assessment use the same controls for every selection',()=>{
+  const run=choiceRun();
+  for(const ids of [[],['a'],['a','b'],['a','b','c']]){
+    run.currentChoiceId=ids;
+    const restored=JSON.parse(JSON.stringify(run));
+    const state=assessmentSlot(restored).answer;
+    const attempt={status:'postponed',questionSnapshot:multi,selectedChoiceIds:ids};
+    assert.deepEqual(state,practiceAnswerState(attempt));
+    assert.equal(state.canSubmit,ids.length===2);
+    assert.equal(state.shown,false);
+    state.selectedIds.push('extra');
+    assert.deepEqual(restored.currentChoiceId,ids);
+  }
+  const done=practiceAnswerState({status:'correct',questionSnapshot:multi,selectedChoiceIds:['a','b']});
+  assert.equal(done.shown,true);
+  assert.equal(done.canSubmit,false);
+});
+
+test('empty submit never advances, while explicit skip advances without adding an answer',()=>{
+  const run=choiceRun();
+  assert.throws(()=>submitCurrentAssessment(run));
+  chooseAssessment(run,'a');
+  assert.throws(()=>submitCurrentAssessment(run));
+  assert.equal(run.currentIndex,0);
+  assert.deepEqual(run.responses,{});
+  submitCurrentAssessment(run,{skip:true});
+  const first=assessmentSlot(run,0);
+  assert.equal(first.skipped,true);
+  assert.equal(first.answered,false);
+  assert.equal(first.answer.submitted,true);
+  assert.equal(first.answer.shown,false);
+  assert.equal(first.answer.canSubmit,false);
+  assert.deepEqual(assessmentSlot(run).answer.selectedIds,[]);
+  chooseAssessment(run,'a');
+  chooseAssessment(run,'b');
+  submitCurrentAssessment(run);
+  assert.equal(run.status,'completed');
+  assert.equal(assessmentSlot(run).answered,true);
+  assert.equal(assessmentSlot(run).answer.shown,true);
+  assert.equal(assessmentSlot(run).answer.canSubmit,false);
+  assert.throws(()=>submitCurrentAssessment(run,{skip:true}));
 });

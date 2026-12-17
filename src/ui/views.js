@@ -1,7 +1,7 @@
 import {studyHomeHTML,historyHeadingHTML,emptyHistoryHTML,studyToolbarHTML,questionPanelHTML,explanationHTML,answerResultHTML} from './study-panels.js';
 import {controlAttributes,answerActionsHTML,topicButtonHTML,studyEntryButton,studyBackButton,aiQuestionButton} from './study-controls.js';
 import {legalContextHTML} from './legal-context.js';
-import {chosenIds,correctIds,matchesChoiceAnswer,answerLabels,canSubmit} from '../domain/question-format.js';
+import {chosenIds,correctIds,matchesChoiceAnswer,answerLabels} from '../domain/question-format.js';
 import {inlineTextHTML} from './inline-text.js';
 import {learningTrendHTML} from './learning-trend.js';
 import {imageZoomCue} from './image-zoom.js';
@@ -92,7 +92,7 @@ function returnButton(){
  return `<button class="button secondary" data-action="direct-return">${destinations[state.session.returnView]||'元の画面'}に戻る</button>`;
 }
 function studyHTML() {
-  const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const answered=practiceAnswerState(a).shown;
+  const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const {shown:answered,selectedIds,canSubmit}=practiceAnswerState(a,q);
   const scope=state.session.intent==='review'?'解き直し':state.session.topic?'分野別':state.session.topicIds?.length?'計画の重点':'';
   const progress=state.session.intent==='direct'?returnButton():`<p class="page-note">${scope?scope+' · ':''}${sessionCount()+1}問目</p>`;
   const toolbar=answered?'':studyToolbarHTML(studyBackButton({action:'pause'})+progress);
@@ -102,11 +102,11 @@ function studyHTML() {
     sourceImagesHTML,
     figureHTML:`${q.image?`<figure class="question-figure"><a class="figure-link image-zoom-target" href="${esc(q.image)}" target="_blank" rel="noopener" aria-label="問題の図を拡大（別タブで開く）"><img src="${esc(q.image)}" alt="${esc(q.imageAlt)}">${imageZoomCue}</a></figure>`:''}`,
     choices:{
-      name:'answer',selectedIds:chosenIds(a,q),valueFor:(_,index)=>index,
+      name:'answer',selectedIds,valueFor:(_,index)=>index,
       correctIds:answered?correctIds(q):null
     },
     footerHTML:`${!answered?`<label class="confidence"><input id="confidence" type="checkbox" ${a.confidence?'checked':''}>自信なし（正解でも解き直す）</label>`:''}
-  ${answered?resultHTML(q,a):hintsHTML(q,a,false)+answerActionsHTML({submit:'submit',enabled:canSubmit(a),alternative:'reveal'})+`<details class="study-options"><summary>この問題を保留する</summary><p class="small muted">「解き直し」から再開できます。</p><div class="button-row"><button class="button secondary" data-action="postpone">あとで解く</button>${(state.session.paperMode||state.settings.paperMode)==='paperless'?'<button class="button secondary paper-required" data-action="desk-later">紙ペンが必要（机で再開）</button>':''}</div></details>`}
+  ${answered?resultHTML(q,a):hintsHTML(q,a,false)+answerActionsHTML({submit:'submit',enabled:canSubmit,alternative:'reveal'})+`<details class="study-options"><summary>この問題を保留する</summary><p class="small muted">「解き直し」から再開できます。</p><div class="button-row"><button class="button secondary" data-action="postpone">あとで解く</button>${(state.session.paperMode||state.settings.paperMode)==='paperless'?'<button class="button secondary paper-required" data-action="desk-later">紙ペンが必要（机で再開）</button>':''}</div></details>`}
   ${sourceDetailsHTML(q)}`
   });
 }
