@@ -31,3 +31,19 @@ test('差分保存には再開範囲や先送りが変わった記録だけを�
  assert.equal(applyLearning(s,docs,null,changed),false);
  assert.equal(changed.size,0);
 });
+
+test('再開範囲はキー順では書き直さず、配列と戻り先の変更は反映する',()=>{
+ const state=makeState(),changed=new Set(),payload=contextPayload(a);
+ const saved={...a,practiceScope:Object.fromEntries(Object.entries(payload.scope).reverse())};
+ state.attempts.push(saved);
+ const apply=()=>applyLearning(state,[{kind:'context',payload}],null,changed);
+ assert.equal(apply(),false);
+ assert.equal(changed.size,0);
+ payload.scope.topicIds=['db'];
+ assert.equal(apply(),true);
+ assert.deepEqual([...changed],[saved]);
+ payload.scope.returnView='home';
+ assert.equal(apply(),true);
+ assert.equal(saved.practiceScope.returnView,'home');
+ assert.equal(apply(),false);
+});

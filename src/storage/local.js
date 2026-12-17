@@ -11,6 +11,13 @@ const finished = tx => new Promise((resolve,reject)=>{
  tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error('保存を中止しました。'));tx.onerror=()=>{};
 });
 const serial = value => JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+// Retain an independent copy of editable values for conflict checks. Loaded
+// editions are deeply frozen and already shared across answers in this read.
+function loadedBaseline({data,revision}){
+ const {questionSnapshot,materialSnapshot}=data;
+ const before=structuredClone({...data,questionSnapshot:null,materialSnapshot:null});
+ return {data:Object.assign(before,{questionSnapshot,materialSnapshot}),revision};
+}
 const sharedFields = ['settings','readingNotes','overrides'];
 const checkpoint = state => ({version:state.version,currentId:state.currentId,currentRunId:state.currentRunId||null,view:state.view,session:state.session});
 const shared = state => Object.fromEntries(sharedFields.map(k=>[k,state[k]]));
@@ -52,9 +59,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
   if(!common)return null;
   const state={...makeState(),...common.data,...(local?.data||common.checkpoint),attempts:rows.map(r=>r.data).sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id))};
   const ids=new Set(state.attempts.map(a=>a.id));if(!ids.has(state.currentId)){state.currentId=null;if(state.view==='study')state.view='home';}state.session.attemptIds=state.session.attemptIds.filter(id=>ids.has(id));
-  // Most attempts are never edited during a session. Compare the original
-  // JSON first and only canonicalize if a writer changed key order or values.
-  if(remember){baseline=new Map(rows.map(r=>[r.id,{data:JSON.stringify(r.data),revision:r.revision}]));baselineShared=structuredClone(shared(state));seenGeneration=common.generation;}
+  if(remember){baseline=new Map(rows.map(r=>[r.id,loadedBaseline(r)]));baselineShared=structuredClone(shared(state));seenGeneration=common.generation;}
   return state;
  }
  async function snapshot(options){
@@ -65,7 +70,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
   const db=await database();
   if(!replace){
    const present=new Set([...knownBranches,...state.attempts.map(a=>a.id)]),queuedRemaps=new Map([...remaps].filter(([,after])=>!present.has(after)));
-   for(const a of state.attempts)if(queuedRemaps.has(a.id)){const original=a.id;a.id=queuedRemaps.get(a.id);a.continuationOf=original;a.continuedAt=JSON.parse(baseline.get(a.id).data).continuedAt;}
+   for(const a of state.attempts)if(queuedRemaps.has(a.id)){const original=a.id;a.id=queuedRemaps.get(a.id);a.continuationOf=original;a.continuedAt=baseline.get(a.id).data.continuedAt;}
    if(queuedRemaps.has(state.currentId))state.currentId=queuedRemaps.get(state.currentId);state.session.attemptIds=state.session.attemptIds.map(id=>queuedRemaps.get(id)||id);
   }
   const tx=db.transaction(recordStores,'readwrite'),done=finished(tx),meta=tx.objectStore('meta'),table=attemptTable(tx,scope());
@@ -81,17 +86,17 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
    const existing=new Map(rows.map(r=>[r.id,r])),mapping={},nextBaseline=new Map();
    for(const a of state.attempts){
     if(a.qualificationId!==undefined&&a.qualificationId!==qualificationId)throw new Error('資格が異なる学習記録を保存できません。');
-    const previous=baseline.get(a.id),dbRow=existing.get(a.id),value=JSON.stringify(a);
-    if(!replace&&previous&&(previous.data===value||serial(JSON.parse(previous.data))===serial(a)))continue;
-    if(!replace&&dbRow&&serial(dbRow.data)===serial(a)){nextBaseline.set(a.id,{data:value,revision:dbRow.revision});continue;}
+    const previous=baseline.get(a.id),dbRow=existing.get(a.id);
+    if(!replace&&previous&&(JSON.stringify(previous.data)===JSON.stringify(a)||serial(previous.data)===serial(a)))continue;
+    if(!replace&&dbRow&&serial(dbRow.data)===serial(a)){nextBaseline.set(a.id,loadedBaseline(dbRow));continue;}
     // A stale metadata projection must preserve a newer downloaded answer.
-    if(!replace&&dbRow&&previous&&serial(transport(a))===serial(transport(JSON.parse(previous.data)))&&serial(transport(a))!==serial(transport(dbRow.data))){
+    if(!replace&&dbRow&&previous&&serial(transport(a))===serial(transport(previous.data))&&serial(transport(a))!==serial(transport(dbRow.data))){
      const local=Object.fromEntries(['scrollY','readingNote','entryMode','practiceScope','deferred'].filter(k=>Object.hasOwn(a,k)).map(k=>[k,a[k]]));Object.assign(a,dbRow.data,local);
     }
-    const conflict=!replace&&dbRow&&previous&&dbRow.revision!==previous.revision&&serial(transport(dbRow.data))!==serial(transport(JSON.parse(previous.data)))&&serial(transport(dbRow.data))!==serial(transport(a));
+    const conflict=!replace&&dbRow&&previous&&dbRow.revision!==previous.revision&&serial(transport(dbRow.data))!==serial(transport(previous.data))&&serial(transport(dbRow.data))!==serial(transport(a));
     const finalizedTogether=conflict&&complete(dbRow.data)&&complete(a)&&!changedResult(dbRow.data,a);
     if(finalizedTogether&&dbRow.data.hintCount>a.hintCount)Object.assign(a,dbRow.data);
-    if(!replace&&dbRow&&complete(dbRow.data)&&complete(a)&&changedResult(dbRow.data,a)&&(!conflict||complete(JSON.parse(previous.data))))throw new Error('確定した回答を上書きできません。記録を書き出して保管してください。');
+    if(!replace&&dbRow&&complete(dbRow.data)&&complete(a)&&changedResult(dbRow.data,a)&&(!conflict||complete(previous.data)))throw new Error('確定した回答を上書きできません。記録を書き出して保管してください。');
     // A checkpoint edited concurrently becomes a separate continuation.
     if(conflict&&!finalizedTogether){
      const original=a.id;a.id=crypto.randomUUID();a.continuationOf=original;a.continuedAt=new Date().toISOString();mapping[original]=a.id;
@@ -102,7 +107,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
     const row={owner,qualificationId,id:a.id,deviceId:originDevice,revision,data:a};
     table.put(row,!metadataOnly,old?.materialId);
     existing.set(a.id,row);
-    nextBaseline.set(a.id,{data:JSON.stringify(a),revision});
+    nextBaseline.set(a.id,{data:structuredClone(a),revision});
    }
    let nextShared=common?.data||shared(makeState());
    if(replace||!common)nextShared=shared(state);
@@ -204,7 +209,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
     outbox.delete(key);table.put({id:newId,deviceId,revision:1,data},true);
     const context=contextPayload(data);if(context)await putLearning(tx.objectStore('meta'),{id:learningId('context',context),kind:'context',payload:context,expectedLocalRevision:0});
     const local=await request(tx.objectStore('meta').get(tabKey()));if(local){if(local.data.currentId===id)local.data.currentId=newId;local.data.session.attemptIds=local.data.session.attemptIds.map(x=>x===id?newId:x);tx.objectStore('meta').put(local);}
-    await done;baseline.set(newId,{data:JSON.stringify(data),revision:1});remaps.set(id,newId);return {before:id,after:newId,data};
+    await done;baseline.set(newId,loadedBaseline({data,revision:1}));remaps.set(id,newId);return {before:id,after:newId,data};
    }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
   });queue=operation;return operation;
  }

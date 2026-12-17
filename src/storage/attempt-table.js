@@ -1,4 +1,4 @@
-import {splitQuestion,joinQuestion,materialKey,restoreQuestion,validateQuestionData} from '../domain/question-record.js';
+import {splitQuestion,joinQuestion,materialKey,createQuestionRestorer,validateQuestionData} from '../domain/question-record.js';
 import {outgoingRecord} from '../v2/records.js';
 
 const request=operation=>new Promise((resolve,reject)=>{
@@ -19,6 +19,7 @@ export function createRecordStores(db){
 // The cache lives for one IndexedDB transaction. Concurrent tabs therefore
 // resolve a new edition against the last committed set, even during import.
 export function attemptTable(tx,[owner,qualificationId]){
+ const restoreQuestion=createQuestionRestorer();
  const materials=tx.objectStore('materials'),attempts=tx.objectStore('attempts');
  const scope=[owner,qualificationId],byId=new Map(),byContent=new Map();
  const namespace=store=>store.index('namespace');

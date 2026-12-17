@@ -74,6 +74,16 @@ with sync_playwright() as p:
       modified.materialSnapshot.summary+=' 別版';
       await rejects(()=>first.write(state(modified),{changedAttempts:[modified]}));
       assert((await raw('materials')).length===4,'in-place revision created an orphan');
+      // The read cache can share immutable editions, never a mutable response.
+      const loaded=await first.readState();
+      const lookup=id=>loaded.attempts.find(a=>a.id===id);
+      const a=lookup(one.id),b=lookup(two.id);
+      assert(a.questionSnapshot===b.questionSnapshot&&a.materialSnapshot===b.materialSnapshot,'repeated edition cloned');
+      assert(Object.isFrozen(a.questionSnapshot.choices[0])&&Object.isFrozen(a.materialSnapshot.hints[0]),'nested mutable edition');
+      assert(a.questionSnapshot!==lookup(revised.id).questionSnapshot&&a.materialSnapshot!==lookup(personal.id).materialSnapshot,'mixed edition');
+      openHint(a);selectAnswer(a,1);
+      assert(!b.hintEvents.length&&b.selected===null,'response state leaked');
+      assert((await second.readState()).attempts.every(r=>r.questionSnapshot!==a.questionSnapshot&&!r.hintEvents.length),'cache or edit escaped transaction');
       const firstItem=(await first.pending()).find(item=>item.id===one.id);
       one.scrollY=42;one.readingNote='local';openHint(one);selectAnswer(one,1);
       await first.write(all,{changedAttempts:[one]});

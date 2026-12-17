@@ -30,22 +30,38 @@ with sync_playwright() as p:
       const dir='/data/qualifications/ap/',manifest=await (await fetch(dir+'manifest.json')).json();
       const bank=(await Promise.all(manifest.packs.map(async p=>(await fetch(dir+p.url)).json()))).flat();
       const store=createLocalStore({qualificationId:'ap',rootPath:'/'});
-      const state=makeState();
+      const {contextPayload,learningId}=await import('/src/domain/learning-state.js');
+      const state=makeState(),learningOperations=[];
+      function add(kind,payload){
+        learningOperations.push({id:learningId(kind,payload),kind,payload,expectedLocalRevision:0});
+      }
+      const deferred=new Set(bank.slice(0,20).map(q=>q.id));
+      for(const q of bank.slice(0,80))add('deferred',{questionId:q.id,value:deferred.has(q.id)});
       for(let i=0;i<7300;i++){
         const q=bank[i%bank.length],at=new Date(Date.now()-(7300-i)*3600000).toISOString();
         const a=createAttempt(q,{id:'history-'+i,at});
+        a.entryMode='all';
+        a.practiceScope={topicId:null,topicIds:[],examPartId:q.examPartId,examPartIds:[],
+          intent:'normal',paperMode:'all',returnView:'home',returnRunId:null};
+        a.deferred=deferred.has(q.id);
+        add('context',contextPayload(a));
         selectAnswer(a,i%4?q.answer:(q.answer+1)%q.choices.length);
         finalizeAttempt(a,gradeAttempt(a),at);
         state.attempts.push(a);
       }
-      await store.write(state,{replace:true});await store.close();
+      await store.write(state,{replace:true,learningOperations});await store.close();
     }""")
-    startups=[]
-    for _ in range(6):
-        page.reload()
-        page.locator('.quick-start').wait_for()
-        startups.append(round(page.evaluate('window.homeReady')))
-    print('startup',median(startups[1:]),'ms',flush=True)
+    for entry in ['reload','chooser']:
+        samples=[]
+        for _ in range(6):
+            if entry=='reload':
+                page.reload()
+            else:
+                page.goto('http://127.0.0.1:4173/ap/?part=objective&entry=home')
+            page.locator('.quick-start').wait_for()
+            samples.append(page.evaluate('[Math.round(window.homeReady),window.scans]'))
+        print(entry,median(t for t,_ in samples[1:]),'ms',sum(n for _,n in samples[1:]),'full reads',flush=True)
+        assert all(n==1 for _,n in samples), (entry,samples)
     results = page.evaluate("""async()=>{
       const samples=[];
       async function act(selector,ready){

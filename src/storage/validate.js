@@ -68,17 +68,23 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
     };
     validateScope(s.session);if(s.session.returnSession){validateScope(s.session.returnSession);if(s.session.returnSession.returnSession||!Array.isArray(s.session.returnSession.attemptIds))fail();}
     for(const [topic,note] of Object.entries(s.readingNotes))if(!text(topic,100)||topic==='__proto__'||!text(note,200))fail();
-    const ids=new Set(), byId=new Map(base.map(q=>[q.id,q]));
+    const attempts=new Map(),byId=new Map(base.map(q=>[q.id,q])),checkedLessons=new WeakMap();
     for(const a of s.attempts) {
-      if(!a||!id(a.id)||ids.has(a.id)||!id(a.questionId)||!Object.hasOwn(labels,a.status))fail();
+      if(!a||!id(a.id)||attempts.has(a.id)||!id(a.questionId)||!Object.hasOwn(labels,a.status))fail();
       if(a.continuationOf!==undefined&&(!id(a.continuationOf)||a.continuationOf===a.id||!date(a.continuedAt)))fail();
       if(a.deferred!==undefined&&typeof a.deferred!=='boolean')fail();if(a.practiceScope!==undefined)validateScope(a.practiceScope);
       if(a.entryMode!==undefined&&!['all','paperless','desk'].includes(a.entryMode))fail();
       if(a.importedFrom!==undefined&&!text(a.importedFrom,201))fail();
       if(a.qualificationId!==undefined&&a.qualificationId!==qualification.id)fail();
-      if(a.questionSnapshot && (!questionSnapshot(a.questionSnapshot,qualification.id)||a.questionSnapshot.id!==a.questionId))fail();
       const q=a.questionSnapshot||byId.get(a.questionId);
-      if(!q || !canUseQuestion(q,'practice')&&!allowDiagnosticOnly || !material(a.materialSnapshot,q.choices.length))fail();
+      if(!q||q.id!==a.questionId||!a.materialSnapshot)fail();
+      // Reuse a validation only for this precise question/lesson pair in this
+      // pass. A personal edit or a different revision must be checked again.
+      if(checkedLessons.get(q)!==a.materialSnapshot){
+        if(a.questionSnapshot&&!questionSnapshot(q,qualification.id))fail();
+        if(!canUseQuestion(q,'practice')&&!allowDiagnosticOnly||!material(a.materialSnapshot,q.choices.length))fail();
+        if(a.questionSnapshot)checkedLessons.set(q,a.materialSnapshot);
+      }
       if(!(a.topic===undefined||a.topic===null||a.topic===q.topic)||!(a.readingNote===undefined||text(a.readingNote,200)))fail();
       if(!date(a.startedAt)||!date(a.updatedAt)||!(a.selected===null||Number.isInteger(a.selected)&&a.selected>=0&&a.selected<q.choices.length)||!Number.isInteger(a.hintCount)||a.hintCount<0||a.hintCount>a.materialSnapshot.hints.length||typeof a.confidence!=='boolean'||typeof a.answerViewedBefore!=='boolean'||!Number.isFinite(a.scrollY)||a.scrollY<0||!text(a.contentRevision,100)||!Number.isInteger(a.questionVersion))fail();
       if(isMultiple(q)){if(a.selected!==null||a.selectedChoiceId!==null||!validResponse(q,a.selectedChoiceIds,{empty:true}))fail();}else if(a.selectedChoiceIds!==undefined)fail();
@@ -88,11 +94,11 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
       const correct=matchesChoiceAnswer(q,chosenIds(a,q));
       if(complete(a)&&(practiceOutcome(correct,a.hintsBeforeAnswer,a.answerViewedBefore)!==a.status||
         a.status==='incorrect'&&!canSubmit(a,q)))fail();
-      ids.add(a.id);
+      attempts.set(a.id,a);
     }
-    if(s.currentId!==null&&!ids.has(s.currentId)||s.session.attemptIds.some(id=>!ids.has(id))||new Set(s.session.attemptIds).size!==s.session.attemptIds.length)fail();
-    if(s.session.topic&&s.session.attemptIds.some(id=>{const a=s.attempts.find(a=>a.id===id);const q=a.questionSnapshot||byId.get(a.questionId);return s.session.topicId?q.topicId!==s.session.topicId:q.topic!==s.session.topic;}))fail();
-    if(s.session.examPartId&&s.session.attemptIds.some(id=>{const a=s.attempts.find(a=>a.id===id),q=a.questionSnapshot||byId.get(a.questionId);return (q.examPartId||qualification.defaultExamPartId)!==s.session.examPartId;}))fail();
+    if(s.currentId!==null&&!attempts.has(s.currentId)||s.session.attemptIds.some(id=>!attempts.has(id))||new Set(s.session.attemptIds).size!==s.session.attemptIds.length)fail();
+    if(s.session.topic&&s.session.attemptIds.some(id=>{const a=attempts.get(id);const q=a.questionSnapshot||byId.get(a.questionId);return s.session.topicId?q.topicId!==s.session.topicId:q.topic!==s.session.topic;}))fail();
+    if(s.session.examPartId&&s.session.attemptIds.some(id=>{const a=attempts.get(id),q=a.questionSnapshot||byId.get(a.questionId);return (q.examPartId||qualification.defaultExamPartId)!==s.session.examPartId;}))fail();
     for(const [id,m] of Object.entries(s.overrides)){const q=byId.get(id)||s.attempts.find(a=>a.questionId===id&&a.questionSnapshot)?.questionSnapshot;if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(id)||!material(m,q?.choices.length||m.choiceReasons?.length||0)||!text(m.revision,100))fail();}
     return s;
   };

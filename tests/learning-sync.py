@@ -19,18 +19,18 @@ with sync_playwright() as p:
  for pg in [m,d]:pg.on('pageerror',lambda e:errors.append(str(e)));pg.goto(URL);pg.locator('.study-entrance').first.wait_for()
  email=f'learning-{time.time_ns()}@example.test';login(m,email);all_synced(m);login(d,email);all_synced(d)
  field(d,'security');d.get_by_role('radio').last.check();open_pc=active(d)
- field(m);m.get_by_role('radio').first.check();m.locator('[data-action=hint]').click();original=active(m);m.locator('[data-action=desk-later]').click();all_synced(m);all_synced(d)
+ field(m);m.get_by_role('radio').first.check();m.locator('[data-action=hint]').click();original=active(m);m.locator('.study-options > summary').click();m.locator('[data-action=desk-later]').click();all_synced(m);all_synced(d)
  assert active(d)['id']==open_pc['id'] and active(d)['selected']==open_pc['selected']
  assert original['questionId'] in state(d)['state']['settings']['deskQuestionIds']
  d.locator('[data-action=pause]').click();button=d.locator('.study-entrance[data-paper-mode=desk]');assert button.get_attribute('data-id')==original['id'];button.click();d.get_by_role('button',name='回答する',exact=True).wait_for();fork=active(d)
  assert fork['id']!=original['id'] and fork['continuationOf']==original['id'];assert fork['entryMode']=='desk' and fork['practiceScope']['topicId']=='network';assert fork['hintCount']==1 and fork['selected']==0
  d.get_by_role('radio').nth(fork['questionSnapshot']['answer']).check();d.locator('[data-action=submit]').click();all_synced(d);all_synced(m)
  assert next(a for a in state(m)['state']['attempts'] if a['id']==fork['id'])['status']=='assisted'
- d.locator('[data-action=hint]').click();all_synced(d);all_synced(m);assert next(a for a in state(m)['state']['attempts'] if a['id']==fork['id'])['hintsBeforeAnswer']==1
+ d.locator('.result-hints > summary').click();d.locator('[data-action=hint]').click();all_synced(d);all_synced(m);assert next(a for a in state(m)['state']['attempts'] if a['id']==fork['id'])['hintsBeforeAnswer']==1
  print('PASS mobile desk designation -> PC field/mode/answer/hints resume; UUID continuation; current PC question unchanged; final answer frozen',flush=True)
  # Offline releases remain durable, and the old browser cannot resurrect them.
- nav(d,'home');d.locator('.desk-preferences > summary').click();d.locator('[data-action=clear-desk]').click();all_synced(d);all_synced(m);assert original['questionId'] not in state(m)['state']['settings']['deskQuestionIds']
- field(m,'database','all');deferred=active(m);m.locator('[data-action=postpone]').click();all_synced(m);all_synced(d)
+ nav(d,'home');settings(d);d.locator('[data-action=clear-desk]').click();d.locator('#desk-settings').wait_for(state='hidden');all_synced(d);all_synced(m);assert original['questionId'] not in state(m)['state']['settings']['deskQuestionIds']
+ field(m,'database','all');deferred=active(m);m.locator('.study-options > summary').click();m.locator('[data-action=postpone]').click();all_synced(m);all_synced(d)
  assert next(a for a in state(d)['state']['attempts'] if a['id']==deferred['id'])['deferred'] is True
  mobile.set_offline(True);nav(d,'review');d.locator(f'[data-action=resume][data-id="{deferred["id"]}"]').click();d.get_by_role('button',name='回答する',exact=True).wait_for();assert active(d)['deferred'] is False;d.locator('[data-action=pause]').click();all_synced(d)
  mobile.set_offline(False);all_synced(m);assert deferred['questionId'] not in state(m)['state']['session'].get('excludedQuestionIds',[]);assert not any(a.get('deferred') for a in state(m)['state']['attempts'] if a['questionId']==deferred['questionId'])

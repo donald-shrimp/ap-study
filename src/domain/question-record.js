@@ -33,24 +33,54 @@ export function questionData(a){
  };
 }
 
+function freezeTree(value){
+ if(value&&typeof value==='object'){
+  for(const child of Object.values(value))freezeTree(child);
+  Object.freeze(value);
+ }
+ return value;
+}
+function restoreEdition(r){
+ const q=clone(r.material);
+ if(q.type==='multipleChoice')q.answer=null;
+ else{
+  q.correctChoiceId=q.correctChoiceIds[0];
+  q.answer=q.choices.findIndex(c=>c.id===q.correctChoiceId);
+  delete q.correctChoiceIds;
+ }
+ return {questionSnapshot:q,materialSnapshot:clone(r.lesson)};
+}
+
+// Each local read has its own cache. Only the fixed edition is shared.
+// Backup and transport callers still receive independently editable copies.
+export function createQuestionRestorer(){
+ const editions=new WeakMap();
+ return r=>{
+  validateQuestionData(r);
+  let entry=editions.get(r.material);
+  if(!entry||entry.lesson!==r.lesson){
+   entry={lesson:r.lesson,edition:freezeTree(restoreEdition(r))};
+   editions.set(r.material,entry);
+  }
+  return restoreResponse(r,entry.edition);
+ };
+}
 export function restoreQuestion(r){
  validateQuestionData(r);
- const q=clone(r.material);
+ return restoreResponse(r,restoreEdition(r));
+}
+function restoreResponse(r,{questionSnapshot:q,materialSnapshot}){
  const a={
   id:r.id,qualificationId:r.qualificationId,questionId:r.questionId,questionVersion:r.questionVersion,
-  contentRevision:r.contentRevision,questionSnapshot:q,materialSnapshot:clone(r.lesson),
+  contentRevision:r.contentRevision,questionSnapshot:q,materialSnapshot,
   startedAt:r.startedAt,updatedAt:r.updatedAt,completedAt:r.evaluation?.at||null,
   hintsBeforeAnswer:r.evaluation?.hintsBeforeAnswer??null,selected:null,selectedChoiceId:null,
   ...clone(r.assistance),...clone(r.progress),...optional(r,lineage),
   status:r.evaluation?.outcome||r.progress.status
  };
  if(q.type==='multipleChoice'){
-  q.answer=null;
   a.selectedChoiceIds=clone(r.response.choiceIds);
  }else{
-  q.correctChoiceId=q.correctChoiceIds[0];
-  q.answer=q.choices.findIndex(c=>c.id===q.correctChoiceId);
-  delete q.correctChoiceIds;
   if(r.response.choiceIds.length){
    a.selectedChoiceId=r.response.choiceIds[0];
    a.selected=q.choices.findIndex(c=>c.id===a.selectedChoiceId);
