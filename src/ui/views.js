@@ -21,8 +21,8 @@ export function createViews(context) {
  const mockSizes=[...new Set((qualification.mockSets?.sets||[]).map(s=>s.size))],mockDescription=mockSizes.length===1?`${mockSizes[0]}問 × ${qualification.mockSets.count}回`:`${qualification.mockSets?.count||0}回`;
  const mocksAvailable=Boolean(qualification.mockSets?.count||workspaceViews?.hasMocks);
  const diagnosticsAvailable=canStartDiagnostic(qualification,base,studyAllowed)||workspaceViews?.hasDiagnostics;
- const activeQuestionIds=new Set(base.map(q=>q.id)),continuedParents=new Set(state.attempts.map(a=>a.continuationOf).filter(Boolean));
- const timeZone=workspaceViews?.timeZone||qualification.timeZone||'Asia/Tokyo',at=now(),todayKey=dateInZone(at,timeZone),completed=state.attempts.filter(a=>complete(a)&&Date.parse(a.completedAt)<=Date.parse(at));
+ const activeQuestionIds=new Set(base.map(q=>q.id));
+ const timeZone=workspaceViews?.timeZone||qualification.timeZone||'Asia/Tokyo',at=now(),todayKey=dateInZone(at,timeZone);
 function badge(a) { return `<span class="badge ${a.status==='correct'?'good':a.status==='incorrect'?'wrong':complete(a)?'help':''}">${labels[a.status]}</span>`; }
 function rowHTML(q, info, action = 'start', label='解く') {
   return `<div class="row"><div><p class="row-title">${esc(q.title)}</p><p class="row-meta">${esc(examLabel(q))} · 問${q.number} · ${esc(q.topic)}</p>${state.settings.paperMode==='paperless'?`<p class="small muted">${esc(contextLabel(q))}</p>`:''}${info?badge(info.a):''}</div><div class="row-actions"><button class="button secondary" data-action="${action}" data-id="${q.id}">${label}</button></div></div>`;
@@ -71,10 +71,10 @@ function topicsHTML() {
  }).join('')}</div><div class="button-row field-links"><button class="button quiet" data-view="history">詳しい分野の記録 →</button></div>`;
 }
 function onlineLabel(reason){return reason?.includes('保存済み')?'保存済みの問題なし':'この条件の候補なし';}
-function fieldRecordsHTML(){
+function fieldRecordsHTML(completed){
  const data=fieldData,summary=summarizeFields(data),byId=new Map(data.rows.map(row=>[row.topicId,row])),reviews=reviewQuestions();
  return `${historyHeadingHTML('学習記録',{topics:true})}${assessmentLinksHTML()}
- ${partSelector('field-part',fieldPartId)}<section class="panel overall-accuracy" aria-label="全分野の自力正答率"><h2>自力正答率 <span>· 直近${data.days}日</span></h2><p class="overall-rate">${summary.rate===null?'未確認':`${Math.round(summary.rate*100)}<small>%</small>`}</p><p class="overall-count">${summary.total}問に取り組み · 自力正解 ${summary.correct}問</p></section>${completed.length?motivationHTML():''}${context.trendData&&(context.trendData.topicId||context.trendData.points.filter(point=>point.total).length>1)?`<details class="record-trend" ${context.trendPointDate||context.trendData.topicId?'open':''}><summary>正答率の推移</summary>${learningTrendHTML({data:context.trendData,qualification,date:context.trendPointDate})}</details>`:''}
+ ${partSelector('field-part',fieldPartId)}<section class="panel overall-accuracy" aria-label="全分野の自力正答率"><h2>自力正答率 <span>· 直近${data.days}日</span></h2><p class="overall-rate">${summary.rate===null?'未確認':`${Math.round(summary.rate*100)}<small>%</small>`}</p><p class="overall-count">${summary.total}問に取り組み · 自力正解 ${summary.correct}問</p></section>${completed.length?motivationHTML(completed):''}${context.trendData&&(context.trendData.topicId||context.trendData.points.filter(point=>point.total).length>1)?`<details class="record-trend" ${context.trendPointDate||context.trendData.topicId?'open':''}><summary>正答率の推移</summary>${learningTrendHTML({data:context.trendData,qualification,date:context.trendPointDate})}</details>`:''}
  <div class="button-row record-tools"><button class="button secondary" data-view="review">解き直し</button><button class="button secondary" data-view="planning">学習計画</button></div>
  <h2 class="field-record-heading">分野別の記録</h2><p class="small muted field-scope">直近${data.days}日 · 問題ごとの最後の完了記録</p>${fieldLegend(false)}<section class="panel field-records">${qualification.topics.map(t=>{
   const row=byId.get(t.id),part=fieldPartId,{action,attributes}=fieldButtonData(row,state.settings.lastEntry,part),count=reviews.filter(x=>x.q.topicId===t.id&&(!part||x.q.examPartId===part)).length;
@@ -83,7 +83,7 @@ function fieldRecordsHTML(){
  }).join('')}</section><details class="page-note"><summary>グラフの数え方</summary><p>通常：直近28日の問題ごとの最後の完了記録。自力正解÷（自力・ヒント付き正解・不正解・解答閲覧）。途中・診断・未来の記録は含みません。未確認は0%ではありません。記録少なめは10問未満の目印です。推移は直近6週の各時点で同じ28日間の集計を行います。解答後のヒント閲覧で結果は変わりません。割合だけで習熟・合格は判断しません。</p></details>`;
 }
 function progressFeedbackHTML(a) { const message=improvement(a);return message?`<p class="progress-feedback">${esc(message)}</p>`:''; }
-function motivationHTML() {
+function motivationHTML(completed) {
   const today=completed.filter(a=>dateInZone(a.completedAt,timeZone)===todayKey).length;
   const unique=new Set(completed.filter(a=>activeQuestionIds.has(a.questionId)).map(a=>a.questionId)).size;
   return `<p class="small muted study-counts">今日 ${today}問 · 取り組んだ問題 ${unique} / ${base.length}問</p>`;
@@ -142,6 +142,7 @@ function resultHTML(q,a) {
   return `${result}<div class="ai-explain-entry">${aiQuestionButton({action:'ask-ai'})}</div><details class="result-record"><summary>この回答の記録</summary><p class="small muted">解答前のヒント ${a.hintsBeforeAnswer}/${hintTotal(a)}${a.confidence?' · 自信なし':''}${a.hintCount>a.hintsBeforeAnswer?' · 解答後にヒント '+(a.hintCount-a.hintsBeforeAnswer)+'つ':''} · 次の復習：${esc(info.dueDate||dateText(info.due))}</p>${progressFeedbackHTML(a)}</details><div class="finish-actions">${exit}${!direct&&hasFreshTopicQuestion()?'<button class="button primary" data-action="next">もう1問</button>':''}</div>`;
 }
 function reviewHTML() {
+ const continuedParents=new Set(state.attempts.map(a=>a.continuationOf).filter(Boolean));
   const list=reviewQuestions().filter(x=>(!reviewTopicId||x.q.topicId===reviewTopicId)&&(!reviewPartId||x.q.examPartId===reviewPartId)); const paused=state.attempts.filter(a=>!complete(a)&&!continuedParents.has(a.id)&&(!reviewTopicId||a.questionSnapshot?.topicId===reviewTopicId)&&(!reviewPartId||a.questionSnapshot?.examPartId===reviewPartId));const reviewTopic=qualification.topics.find(t=>t.id===reviewTopicId);
   return `<div class="page-heading heading-row"><h1>${reviewTopic?esc(reviewTopic.name)+'の':''}解き直し</h1>${studyBackButton({view:'home',label:'ホーム',home:true})}</div>${reviewTopic?'<p><button class="button secondary" data-view="review">全分野の解き直し</button></p>':''}<section class="panel"><h2>復習候補 <span class="badge">${list.length}問</span></h2>${list.length?list.map(({q,info})=>`<div><p class="page-note" style="margin-top:18px">復習日：${esc(info.dueDate||dateText(info.due))}</p>${rowHTML(q,info,'review-start','解き直す')}</div>`).join(''):'<div class="empty"><p>復習候補はありません。</p><button class="button primary" data-action="start-session">とりあえずはじめる</button></div>'}</section>${paused.length?`<section class="panel"><h2>中断中</h2>${paused.slice().reverse().map(a=>`<div class="row"><div><p class="row-title">${esc(question(a.questionId).title)}</p><p class="row-meta">${timeText(a.updatedAt)} · ヒント ${a.hintCount}/${hintTotal(a)}</p></div><button class="button secondary" data-action="resume" data-id="${a.id}">続きから</button></div>`).join('')}</section>`:''}<details class="page-note"><summary>復習候補と日付</summary><p>不正解だった問題、復習したいと印をつけた問題、復習日が来た問題などを表示します。あとで解く問題もここから再開できます。</p></details>`;
 }
@@ -160,8 +161,9 @@ function noCompletedHistoryHTML(){
   return `${historyHeadingHTML()}${assessmentLinksHTML()}${content}`;
 }
 function historyHTML(){
+ const cutoff=Date.parse(at),completed=state.attempts.filter(a=>complete(a)&&Date.parse(a.completedAt)<=cutoff);
  if(!completed.length&&!qualification.topics.some(t=>readNote(t.name).trim()))return noCompletedHistoryHTML();
- return `${fieldRecordsHTML()}${state.attempts.length?answerHistoryHTML():``}`;}
+ return `${fieldRecordsHTML(completed)}${state.attempts.length?answerHistoryHTML():``}`;}
 
 function catalogMatches() {
   const words=catalog.query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);

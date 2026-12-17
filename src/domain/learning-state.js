@@ -33,21 +33,29 @@ export function contextMatchesQuestion(p,q,qualification){
  const s=p.scope,part=q.examPartId||qualification?.defaultExamPartId||'objective';
  return (!s.topicId||s.topicId===q.topicId)&&(!s.topicIds.length||s.topicIds.includes(q.topicId))&&(!s.examPartId||s.examPartId===part)&&(!s.examPartIds.length||s.examPartIds.includes(part));
 }
-export function applyLearning(state,documents,qualification=null){
- let changed=false;const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export function applyLearning(state,documents,qualification=null,changedAttempts=null){
+ let changed=false,byId,byQuestion;const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  for(const doc of documents){
   const p=doc.payload;try{validateLearning(doc.kind,p);}catch{continue;}if(doc.kind==='context'&&!scopeBelongsToQualification(p,qualification))continue;
   if(doc.kind==='desk'){
    const before=state.settings.deskQuestionIds,after=p.value?[...new Set([...before,p.questionId])]:before.filter(id=>id!==p.questionId);
    if(!same(before,after)){state.settings.deskQuestionIds=after;changed=true;}
   }else if(doc.kind==='deferred'){
-   for(const a of state.attempts)if(a.questionId===p.questionId&&a.deferred!==p.value){a.deferred=p.value;changed=true;}
+   if(!byQuestion){
+    byQuestion=new Map();
+    for(const a of state.attempts){
+     if(!byQuestion.has(a.questionId))byQuestion.set(a.questionId,[]);
+     byQuestion.get(a.questionId).push(a);
+    }
+   }
+   for(const a of byQuestion.get(p.questionId)||[])if(a.deferred!==p.value){a.deferred=p.value;changedAttempts?.add(a);changed=true;}
    const before=state.session.excludedQuestionIds||[],after=p.value?[...new Set([...before,p.questionId])]:before.filter(id=>id!==p.questionId);
    if(!same(before,after)){state.session.excludedQuestionIds=after;changed=true;}
   }else if(doc.kind==='context'){
-   const a=state.attempts.find(a=>a.id===p.attemptId&&a.questionId===p.questionId);
-   if(a&&contextMatchesQuestion(p,a.questionSnapshot,qualification)&&!(state.view==='study'&&state.currentId===a.id)){
-    if(a.entryMode!==p.entryMode||!same(a.practiceScope,p.scope)){a.entryMode=p.entryMode;a.practiceScope=structuredClone(p.scope);changed=true;}
+   byId??=new Map(state.attempts.map(a=>[a.id,a]));
+   const a=byId.get(p.attemptId);
+   if(a&&a.questionId===p.questionId&&contextMatchesQuestion(p,a.questionSnapshot,qualification)&&!(state.view==='study'&&state.currentId===a.id)){
+    if(a.entryMode!==p.entryMode||!same(a.practiceScope,p.scope)){a.entryMode=p.entryMode;a.practiceScope=structuredClone(p.scope);changedAttempts?.add(a);changed=true;}
    }
   }
  }

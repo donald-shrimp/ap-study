@@ -7,7 +7,7 @@ from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright,expect
-from browser_storage import nav,select_target,wait_for_async
+from browser_storage import nav,select_target,wait_for_async,open_written_case
 ROOT=Path(__file__).resolve().parents[1];ART=Path(tempfile.mkdtemp(prefix='hitomon-startup-'))
 class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
@@ -47,7 +47,7 @@ try:
   nav(p,'history');reload(p,'.answer-history','学習記録')
   nav(p,'home');reload(p,'.quick-start','home')
   p.get_by_role('button',name='単語帳',exact=True).click();p.locator('.flashcard').wait_for();reload(p,'.flashcard','cards')
-  select_target(p,'written');p.locator('.study-entry [data-action=written-start]').click();p.locator('.written-layout').wait_for();p.locator('textarea[data-written-key]').fill('復元する記述回答');p.locator('[data-action=written-submit]').click();reload(p,'.written-layout','written');assert p.locator('textarea[data-written-key]').input_value()=='復元する記述回答';p.screenshot(path=str(ART/'written-restored.png'))
+  select_target(p,'written');open_written_case(p,'ap-r07h-pm1');p.locator('textarea[data-written-key]').fill('復元する記述回答');p.locator('[data-action=written-submit]').click();reload(p,'.written-layout','written');assert p.locator('textarea[data-written-key]').input_value()=='復元する記述回答';p.screenshot(path=str(ART/'written-restored.png'))
   # A deliberate chooser entry stays home, rather than reopening a checkpoint.
   p.goto(URL+'&part=written&entry=home');p.locator('.study-entry').wait_for();ready(p);assert p.evaluate('startupFrames')==['loading','home'];assert p.locator('[data-action=written-resume]').count()==1
   # If the account checkpoint cannot be read, show an error instead of guest home.

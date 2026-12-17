@@ -48,6 +48,11 @@ with sync_playwright() as p:
       // Two writers see the same new edition; field order does not create a second one.
       await Promise.all([first.write(state(one),{changedAttempts:[one]}),second.write(state(two),{changedAttempts:[two]})]);
       assert((await raw('materials')).length===1,'concurrent edition duplicated');
+      const checkpoint={changedAttempts:[],checkForNewAttempts:true};
+      const added=await first.write(state(one),checkpoint);
+      assert(added.readAll&&added.attempts.some(a=>a.id===two.id),'missed new attempt from another tab');
+      const unchanged=await first.write(state(one,two),checkpoint);
+      assert(!unchanged.readAll&&!unchanged.attempts.length,'unchanged checkpoint reread history');
       const personal=createAttempt(q),revised=createAttempt({...q,version:q.version+1});
       personal.materialSnapshot.summary+=' 私用';
       const edited=createAttempt(q,{contentRevision:'personal-2'});

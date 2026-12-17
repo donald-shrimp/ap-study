@@ -46,16 +46,22 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
  const scope=()=>[owner,qualificationId];
  const sharedKey=()=>`${owner}|${qualificationId}|shared`;
  const tabKey=()=>`${owner}|${qualificationId}|tab:${tabId}`;
- async function snapshot({remember=false}={}) {
+ async function loadState({remember=false}={}) {
   const db=await database(),tx=db.transaction(['meta','attempts','materials'],'readonly'),done=finished(tx),meta=tx.objectStore('meta');
   const [common,local,rows]=await Promise.all([request(meta.get(sharedKey())),request(meta.get(tabKey())),attemptTable(tx,scope()).read()]);await done;
   if(!common)return null;
   const state={...makeState(),...common.data,...(local?.data||common.checkpoint),attempts:rows.map(r=>r.data).sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id))};
   const ids=new Set(state.attempts.map(a=>a.id));if(!ids.has(state.currentId)){state.currentId=null;if(state.view==='study')state.view='home';}state.session.attemptIds=state.session.attemptIds.filter(id=>ids.has(id));
-  if(remember){baseline=new Map(rows.map(r=>[r.id,{data:serial(r.data),revision:r.revision}]));baselineShared=structuredClone(shared(state));seenGeneration=common.generation;}
-  return JSON.stringify(state);
+  // Most attempts are never edited during a session. Compare the original
+  // JSON first and only canonicalize if a writer changed key order or values.
+  if(remember){baseline=new Map(rows.map(r=>[r.id,{data:JSON.stringify(r.data),revision:r.revision}]));baselineShared=structuredClone(shared(state));seenGeneration=common.generation;}
+  return state;
  }
- async function commit(state,{replace=false,ifAbsent=false,learningOperations=[],partial=false,knownBranches=[]}={}){
+ async function snapshot(options){
+  const state=await loadState(options);
+  return state&&JSON.stringify(state);
+ }
+ async function commit(state,{replace=false,ifAbsent=false,learningOperations=[],partial=false,expectedCount=null,knownBranches=[]}={}){
   const db=await database();
   if(!replace){
    const present=new Set([...knownBranches,...state.attempts.map(a=>a.id)]),queuedRemaps=new Map([...remaps].filter(([,after])=>!present.has(after)));
@@ -68,13 +74,16 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
    if(ifAbsent&&common){await done;return {attempts:[],remap:{}};}
    if(common&&seenGeneration&&common.generation!==seenGeneration&&!replace)throw new Error('別タブで記録が初期化・読み込みされています。書き出して保管後、再読み込みしてください。');
    if(replace)await table.clear();
-   const rows=replace?[]:await table.read(partial?state.attempts:undefined);
+   // Check for records added in other tabs inside this transaction. A reset
+   // or restore that keeps the same count is covered by the generation above.
+   const readAll=!partial||(expectedCount!==null&&await table.count()!==expectedCount);
+   const rows=replace?[]:await table.read(readAll?undefined:state.attempts);
    const existing=new Map(rows.map(r=>[r.id,r])),mapping={},nextBaseline=new Map();
    for(const a of state.attempts){
     if(a.qualificationId!==undefined&&a.qualificationId!==qualificationId)throw new Error('資格が異なる学習記録を保存できません。');
-    const previous=baseline.get(a.id),dbRow=existing.get(a.id),value=serial(a);
-    if(!replace&&previous?.data===value)continue;
-    if(!replace&&dbRow&&serial(dbRow.data)===value){nextBaseline.set(a.id,{data:value,revision:dbRow.revision});continue;}
+    const previous=baseline.get(a.id),dbRow=existing.get(a.id),value=JSON.stringify(a);
+    if(!replace&&previous&&(previous.data===value||serial(JSON.parse(previous.data))===serial(a)))continue;
+    if(!replace&&dbRow&&serial(dbRow.data)===serial(a)){nextBaseline.set(a.id,{data:value,revision:dbRow.revision});continue;}
     // A stale metadata projection must preserve a newer downloaded answer.
     if(!replace&&dbRow&&previous&&serial(transport(a))===serial(transport(JSON.parse(previous.data)))&&serial(transport(a))!==serial(transport(dbRow.data))){
      const local=Object.fromEntries(['scrollY','readingNote','entryMode','practiceScope','deferred'].filter(k=>Object.hasOwn(a,k)).map(k=>[k,a[k]]));Object.assign(a,dbRow.data,local);
@@ -93,7 +102,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
     const row={owner,qualificationId,id:a.id,deviceId:originDevice,revision,data:a};
     table.put(row,!metadataOnly,old?.materialId);
     existing.set(a.id,row);
-    nextBaseline.set(a.id,{data:serial(a),revision});
+    nextBaseline.set(a.id,{data:JSON.stringify(a),revision});
    }
    let nextShared=common?.data||shared(makeState());
    if(replace||!common)nextShared=shared(state);
@@ -117,17 +126,17 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
    for(const [id,value] of nextBaseline)baseline.set(id,value);
    for(const [before,after] of Object.entries(mapping))remaps.set(before,after);
    baselineShared=structuredClone(shared(state));
-   return {attempts:[...existing.values()].map(r=>r.data),remap:mapping,learningChanges};
+   return {attempts:[...existing.values()].map(r=>r.data),remap:mapping,learningChanges,readAll};
   }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
  }
  // Snapshot edits before queueing. A failed batch must be retried from the full
  // state before a later, unrelated edit can report a successful save.
  let needsFullWrite=false;
- function write(state,{changedAttempts,replace=false,ifAbsent=false,learningOperations=[]}={}){
+ function write(state,{changedAttempts,checkForNewAttempts=false,replace=false,ifAbsent=false,learningOperations=[]}={}){
   const partial=Boolean(changedAttempts)&&!replace&&!ifAbsent&&!needsFullWrite;
   const knownBranches=partial?[...remaps.values()].filter(id=>state.attempts.some(a=>a.id===id)):[];
   const copy=structuredClone({...state,attempts:partial?changedAttempts:state.attempts});
-  const options={partial,knownBranches,replace,ifAbsent,learningOperations:structuredClone(learningOperations)};
+  const options={partial,expectedCount:checkForNewAttempts?state.attempts.length:null,knownBranches,replace,ifAbsent,learningOperations:structuredClone(learningOperations)};
   const operation=queue.catch(()=>{}).then(async()=>{
    if(partial&&needsFullWrite)throw Error('前の変更を保存できませんでした。再度保存してください。');
    try{
@@ -138,11 +147,15 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
   });
   queue=operation;return operation;
  }
- async function read(){
-  try{return await snapshot({remember:true});}
+ async function readState(){
+  try{return await loadState({remember:true});}
   catch(error){needsFullWrite=true;throw error;}
  }
 
+ async function read(){
+  const state=await readState();
+  return state&&JSON.stringify(state);
+ }
  async function pending({headersOnly=false}={}){
   await queue.catch(()=>{});
   const db=await database(),tx=db.transaction(headersOnly?'outbox':['outbox','attempts','materials']),done=finished(tx);
@@ -191,7 +204,7 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
     outbox.delete(key);table.put({id:newId,deviceId,revision:1,data},true);
     const context=contextPayload(data);if(context)await putLearning(tx.objectStore('meta'),{id:learningId('context',context),kind:'context',payload:context,expectedLocalRevision:0});
     const local=await request(tx.objectStore('meta').get(tabKey()));if(local){if(local.data.currentId===id)local.data.currentId=newId;local.data.session.attemptIds=local.data.session.attemptIds.map(x=>x===id?newId:x);tx.objectStore('meta').put(local);}
-    await done;baseline.set(newId,{data:serial(data),revision:1});remaps.set(id,newId);return {before:id,after:newId,data};
+    await done;baseline.set(newId,{data:JSON.stringify(data),revision:1});remaps.set(id,newId);return {before:id,after:newId,data};
    }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
   });queue=operation;return operation;
  }
@@ -227,5 +240,5 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
   }),
   acknowledge:(id,operationId,remote)=>learningTransaction(async meta=>{const old=(await request(meta.get(learningKey(id))))?.row;if(!old)return;const row={...old,remoteRevision:remote.revision};if(old.operationId===operationId)row.dirty=false;meta.put({key:learningKey(id),row});return row;}),
  };}
- return {learningStore,read,snapshot,write,flush:()=>queue,pending,acknowledge,cursor,mergeRemote,forkPending,remoteDevice,identity:async()=>{await database();return {owner,deviceId,qualificationId};},close:async()=>{await queue.catch(()=>{});await learningCursor?.close();if(dbPromise)(await dbPromise).close();closed=true;},databaseName};
+ return {learningStore,readState,read,snapshot,write,flush:()=>queue,pending,acknowledge,cursor,mergeRemote,forkPending,remoteDevice,identity:async()=>{await database();return {owner,deviceId,qualificationId};},close:async()=>{await queue.catch(()=>{});await learningCursor?.close();if(dbPromise)(await dbPromise).close();closed=true;},databaseName};
 }

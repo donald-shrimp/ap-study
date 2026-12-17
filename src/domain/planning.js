@@ -91,6 +91,7 @@ export const unitLabel=unit=>unit==='cases'?'題':'問';
 export function goalsText(goals,q,{actual=false}={}){return goals.map(g=>`${examPartsFor(q).find(p=>p.id===g.examPartId)?.label||g.examPartId} ${actual?`${g.actual} / `:''}${g.target}${examPartsFor(q).find(p=>p.id===g.examPartId)?.countLabel||unitLabel(g.unit)}${actual?` · あと${g.remaining}${examPartsFor(q).find(p=>p.id===g.examPartId)?.countLabel||unitLabel(g.unit)}`:''}`).join(' ／ ');}
 export function goalInputsHTML(parts,goals=[],escape=v=>v){return parts.filter(p=>p.practiceAvailable).map(p=>`<label class="editor-field"><span>${escape(p.label)}の目標（${escape(p.countLabel||unitLabel(p.unit))}）</span><input name="goal-${escape(p.id)}" type="number" min="1" max="100000" step="1" value="${goals.find(g=>g.examPartId===p.id)?.target||''}" placeholder="目標を決める場合に入力"></label>`).join('');}
 export function phaseProgress(plan,attempts,q,at=new Date(),caseRuns=[]){
+ if(!plan.phases.length)return [];
  const today=dateInZone(at,plan.timeZone),cutoff=new Date(at).valueOf();
  const done=attempts.filter(a=>complete(a)&&Date.parse(a.completedAt)<=cutoff&&canUseQuestion(a.questionSnapshot,'practice')&&(!a.qualificationId||a.qualificationId===q.id)).map(a=>({date:dateInZone(a.completedAt,plan.timeZone),part:partOfAttempt(a,q),unit:'questionAttempts'}));
  for(const r of caseRuns)if(r.qualificationId===q.id&&r.progress?.status==='completed'&&Date.parse(r.completedAt)<=cutoff)done.push({date:dateInZone(r.completedAt,plan.timeZone),part:r.examPartId,unit:'cases'});

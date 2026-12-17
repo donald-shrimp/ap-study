@@ -87,5 +87,5 @@ export function attemptTable(tx,[owner,qualificationId]){
    return {...operation,payload:outgoingRecord(validateQuestionData(resolve(row)))};
   });
  }
- return {read,load,clear,put,pending,restore:row=>restoreQuestion(resolve(row))};
+ return {read,load,clear,put,pending,count:()=>request(namespace(attempts).count(scope)),restore:row=>restoreQuestion(resolve(row))};
 }

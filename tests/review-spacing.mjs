@@ -107,3 +107,36 @@ test('自力正解の分散日と段階は端末タイムゾーンや同時刻�
  const q=questions[0],rows=[record(q,'2026-01-01','correct',{id:'a'}),record(q,'2026-01-01','incorrect',{id:'z'})];
  assert.deepEqual(info(rows,q),info(rows.slice().reverse(),q));assert.equal(info(rows,q).intervalDays,1);
 });
+
+test('差分更新は遅着・同時刻・再送・訂正後も全件からの復元と一致する',()=>{
+ const [q,r]=questions,at='2026-10-25T03:00:00Z';
+ const first=record(q,'2026-10-21'),last=record(q,'2026-10-23','correct',{id:'z'});
+ const tied={...last,id:'a',status:'incorrect'},middle=record(q,'2026-10-22','correct',{completedAt:'2026-10-22T23:00:00Z'});
+ for(const timeZone of ['Asia/Tokyo','America/Los_Angeles']){
+  const rows=new Map(),index=createProgress([],{timeZone});
+  for(const changes of [[first,last,record(r,'2026-10-21')],[middle,tied],[middle,tied],
+    [{...tied,diagnosticRunId:'run'},{...last,confidence:true}],
+    [{...first,status:'postponed'},record(r,'2026-10-22','incorrect',{id:middle.id})],
+    [{...last,diagnosticRunId:'run'}]]){
+   index.update(changes);
+   for(const a of changes)rows.set(a.id,a);
+   const full=createProgress([...rows.values()],{timeZone});
+   for(const item of [q,r]){
+    assert.deepEqual(index.latest(item.id),full.latest(item.id));
+    assert.deepEqual(index.reviewInfo(item,at),full.reviewInfo(item,at));
+   }
+   for(const a of rows.values()){
+    assert.deepEqual(index.previousAttempt(a),full.previousAttempt(a));
+    assert.equal(index.improvement(a),full.improvement(a));
+   }
+  }
+  assert.equal(index.latest(q.id),null);
+ }
+});
+
+test('他の問題の完了履歴を差分更新時に集計し直さない',()=>{
+ const untouched=record(questions[1],'2026-10-01'),index=createProgress([untouched]);
+ Object.defineProperty(untouched,'completedAt',{get(){throw Error('unrelated attempt scanned');}});
+ index.update([record(questions[0],'2026-10-02')]);
+ assert.equal(index.latest(questions[1].id),untouched);
+});
