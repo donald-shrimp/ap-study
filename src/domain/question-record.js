@@ -95,3 +95,29 @@ export function validateQuestionData(r){
  }
  return r;
 }
+
+// An edition is the entire frozen question and lesson. A personal edit may
+// have the same question ID and public version as the published original.
+export const materialKey=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+ ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+
+export function splitQuestion(attempt){
+ const {material,lesson,progress,response,...facts}=questionData(attempt);
+ const {scrollY,readingNote,status,confidence,...context}=progress;
+ return {
+  snapshot:{question:material,lesson,contentRevision:facts.contentRevision},
+  record:{...facts,response:{values:response.choiceIds},status,confidence,context},
+  position:{scrollY,readingNote}
+ };
+}
+
+export function joinQuestion(record,snapshot,position){
+ const {response,status,confidence,context,...facts}=record;
+ if(!keys(snapshot,['question','lesson','contentRevision'])||snapshot.contentRevision!==facts.contentRevision
+   ||!keys(response,['values'])||!keys(context,['topic','topicId','entryMode','practiceScope','deferred'])
+   ||!keys(position,['scrollY','readingNote'])||['material','lesson','progress'].some(k=>Object.hasOwn(facts,k))){
+  throw Error('教材と学習記録の対応を確認できません。現在の記録は変更していません。');
+ }
+ return {...facts,material:snapshot.question,lesson:snapshot.lesson,
+  response:{choiceIds:response.values},progress:{...context,status,confidence,...position}};
+}

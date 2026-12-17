@@ -13,7 +13,7 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
     if(row.version!==2||row.id!==row.payload?.id||!Number.isInteger(row.revision)||row.revision<1||typeof row.deviceId!=='string')throw new Error('同期データの形式を確認できません。');
     validateAttempt(fromRecord(row.payload));
    }
-   const pending=new Map((await store.pending()).map(item=>[item.id,item]));
+   const pending=new Map((await store.pending({headersOnly:true})).map(item=>[item.id,item]));
    for(const row of page.rows){const item=pending.get(row.id);if(item&&item.deviceId!==row.deviceId){
     const fork=await store.forkPending(item.id,item.revision);if(!active())return;if(fork)onFork(fork);
    }else if(item)held=true;}
@@ -39,7 +39,7 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
     }else await store.acknowledge(item.id,item.revision);
    }
    if(!active())return;if(items.some(item=>!item.blocked))await download();if(!active())return;
-   const remaining=await store.pending();retries=0;onStatus(blocked?'blocked':remaining.length?'pending':'synced');
+   const remaining=await store.pending({headersOnly:true});retries=0;onStatus(blocked?'blocked':remaining.length?'pending':'synced');
    if(remaining.some(item=>!item.blocked))timer=setTimeout(()=>run(),15000);
   }catch(error){if(active()){
    onStatus('error',error);
@@ -50,7 +50,7 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
   running=perform().finally(()=>{running=null;if(rerun&&active()){rerun=false;timer=setTimeout(run,0);}});return running;
  }
  async function schedule(){
-  if(stopped)return;const items=await store.pending();if(stopped)return;
+  if(stopped)return;const items=await store.pending({headersOnly:true});if(stopped)return;
   const signature=items.map(x=>x.operationId).sort().join('|');if(!signature||signature===latestScheduled)return;
   latestScheduled=signature;onStatus('pending');clearTimeout(timer);
   timer=setTimeout(()=>run(),Math.max(1200,15000-(Date.now()-lastRun)));

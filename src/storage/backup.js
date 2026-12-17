@@ -1,10 +1,6 @@
-import {questionData,restoreQuestion} from '../domain/question-record.js';
+import {splitQuestion,joinQuestion,materialKey,restoreQuestion} from '../domain/question-record.js';
 import {makeState} from '../domain/study.js';
 
-// Material references are local to one file. Include the actual content in
-// equality: personal edits and corrections can share the same public version.
-const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
- ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 export const MAX_BACKUP_BYTES=64*1024*1024;
 const sizeOf=text=>new TextEncoder().encode(text).length;
 export function serializeBackup(file){
@@ -55,16 +51,14 @@ function unpackRun(run,unpack){
 export function encodeState(state,qualificationId){
  const materials=[],indices=new Map(),positions=[],charge=materialBudget();
  function pack(a){
-  const {material,lesson,progress,response,...facts}=questionData(a);
-  check(facts.qualificationId===qualificationId);
-  const snapshot={question:material,lesson,contentRevision:facts.contentRevision};
-  const key=canonical(snapshot);
+  const {snapshot,record,position}=splitQuestion(a);
+  check(record.qualificationId===qualificationId);
+  const key=materialKey(snapshot);
   if(!indices.has(key))indices.set(key,materials.push(snapshot)-1);
   const materialIndex=indices.get(key);
   charge(materialIndex,snapshot);
-  const {scrollY,readingNote,status,confidence,...context}=progress;
-  if(scrollY||readingNote)positions.push({attemptId:a.id,scrollY,readingNote});
-  return {...facts,materialIndex,response:{values:response.choiceIds},status,confidence,context};
+  if(position.scrollY||position.readingNote)positions.push({attemptId:a.id,...position});
+  return {...record,materialIndex};
  }
  const {attempts,currentId,currentRunId,currentMockSetId,view,session,settings,readingNotes,overrides,workspaceBackup,learningBackup,writtenBackup}=state;
  const records=attempts.map(pack);
@@ -85,20 +79,16 @@ export function decodeState(file,qualificationId){
   positions.set(p.attemptId,p);
  }
  function unpack(record){
-  const {materialIndex,response,status,confidence,context,...facts}=record;
-  check(!['material','lesson','progress'].some(key=>Object.hasOwn(facts,key)));
+  const {materialIndex,...facts}=record;
   check(Number.isInteger(materialIndex)&&materialIndex>=0&&materialIndex<materials.length);
   check(!ids.has(facts.id)&&facts.qualificationId===qualificationId);
   ids.add(facts.id);
   const snapshot=materials[materialIndex];
-  check(only(snapshot,['question','lesson','contentRevision'])&&snapshot.contentRevision===facts.contentRevision);
   charge(materialIndex,snapshot);
   used.add(materialIndex);
-  check(only(response,['values'])&&only(context,['topic','topicId','entryMode','practiceScope','deferred']));
   const {scrollY,readingNote}=positions.get(facts.id)||{scrollY:0,readingNote:''};
   positions.delete(facts.id);
-  return restoreQuestion({...facts,material:snapshot.question,lesson:snapshot.lesson,
-   response:{choiceIds:response.values},progress:{...context,status,confidence,scrollY,readingNote}});
+  return restoreQuestion(joinQuestion(facts,snapshot,{scrollY,readingNote}));
  }
  const attempts=records.map(unpack);
  let workspace;

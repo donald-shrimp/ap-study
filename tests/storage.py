@@ -94,5 +94,5 @@ with sync_playwright() as p:
     assert restored.evaluate('localStorage.getItem("ap-study-mock.v1")')==backup
     restored.reload();restored.locator('.quick-start').wait_for();assert not (stored_state(restored) or {'attempts':[]})['attempts']
     assert restored.evaluate('localStorage.getItem("ap-study-mock.v1")')==backup
-    print('PASS v2-only runtime / old localStorage ignored and preserved byte-for-byte / no repeated import',flush=True)
+    print('PASS v3 local store / old localStorage ignored and preserved byte-for-byte / no repeated import',flush=True)
     legacy.close();context.close();browser.close()

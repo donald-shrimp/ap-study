@@ -7,7 +7,7 @@ export function toRecord(a){
 // and deferrals already travel in the separate learning-settings channel.
 export function outgoingRecord(record){
  const {status,confidence,topic,topicId}=record.progress;
- return {...record,progress:{status,confidence,topic,...(topicId!==undefined?{topicId}:{}),scrollY:0,readingNote:''}};
+ return {format:'hitomon-learning-record',version:2,...record,progress:{status,confidence,topic,...(topicId!==undefined?{topicId}:{}),scrollY:0,readingNote:''}};
 }
 function unpack(r){
  if(r?.format!=='hitomon-learning-record'||r.version!==2)throw Error('学習記録の版を確認できません。');
