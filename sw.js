@@ -6,6 +6,7 @@ const SHELL_CACHE = `${PREFIX}shell-${RELEASE}`;
 const IMAGE_CACHE = `${PREFIX}images`;
 const CONTENT_CACHE = `${PREFIX}content`;
 const CORE = [
+  'src/domain/learning-session.js',
   'src/ui/choice-group.js',
   'src/ui/study-panels.js',
   'src/ui/written-field.js',

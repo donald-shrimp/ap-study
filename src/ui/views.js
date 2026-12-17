@@ -9,7 +9,7 @@ import {fieldBar,fieldLegend,compactFieldProgress} from './field-progress.js';
 import {summarizeFields} from '../domain/analytics.js';
 import {examPartsFor,dateInZone} from '../domain/planning.js';
 import {esc, now, dateText, timeText} from '../utils.js';
-import {complete, labels, enriched, hintKind, hintTotal} from '../domain/study.js';
+import {practiceAnswerState,complete, labels, enriched, hintKind, hintTotal} from '../domain/study.js';
 import {canStartDiagnostic} from '../domain/qualification-features.js';
 
 // Render from a snapshot of the current context; this module does not save or navigate.
@@ -92,7 +92,7 @@ function returnButton(){
  return `<button class="button secondary" data-action="direct-return">${destinations[state.session.returnView]||'元の画面'}に戻る</button>`;
 }
 function studyHTML() {
-  const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const answered=complete(a);
+  const a=current(); const original=a.questionSnapshot||question(a.questionId); const q={...original,...a.materialSnapshot,choiceReasons:a.materialSnapshot.choiceReasons || [],hintStatus:hintKind(a.materialSnapshot)}; const answered=practiceAnswerState(a).shown;
   const scope=state.session.intent==='review'?'解き直し':state.session.topic?'分野別':state.session.topicIds?.length?'計画の重点':'';
   const progress=state.session.intent==='direct'?returnButton():`<p class="page-note">${scope?scope+' · ':''}${sessionCount()+1}問目</p>`;
   const toolbar=answered?'':studyToolbarHTML(studyBackButton({action:'pause'})+progress);

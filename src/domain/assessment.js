@@ -1,3 +1,4 @@
+import {reviewOpen} from './learning-session.js';
 import {isMultiple,validResponse,changeSelection,canSubmitIds,matchesChoiceAnswer} from './question-format.js';
 import {createAttempt,selectAnswer,finalizeAttempt,toggleChoice} from './study.js';
 import {questionFamily,questionKind,canUseQuestion} from './content-policy.js';
@@ -23,8 +24,12 @@ export function finishAssessment(run){
 // Results are derived from the finalized run, rather than duplicated in the
 // attempt outbox. A run has one canonical slot per question across devices.
 const resultsCache=new WeakMap();
+export function assessmentReviewOpen(run){
+ const finished=run.status==='completed'||run.status==='ended_early';
+ return reviewOpen({timing:'after-finish',finished});
+}
 export function assessmentAttempts(run){
- if(run.status==='in_progress')return [];
+ if(!assessmentReviewOpen(run))return [];
  if(resultsCache.has(run))return resultsCache.get(run);
  const result=run.slots.filter(s=>Object.hasOwn(run.responses,s.id)&&run.responses[s.id]!==null).map(s=>{const a=structuredClone(s.attempt);a.id=s.id;const q=a.questionSnapshot,response=run.responses[s.id];if(isMultiple(q)){for(const id of response)toggleChoice(a,id,true);}else selectAnswer(a,q.choices.findIndex(c=>c.id===response));finalizeAttempt(a,matchesChoiceAnswer(q,Array.isArray(response)?response:[response])?'correct':'incorrect',run.completedAt);a.diagnosticRunId=run.id;return a;});
  resultsCache.set(run,result);return result;

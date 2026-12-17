@@ -1,3 +1,4 @@
+import {assessmentReviewOpen} from '../domain/assessment.js';
 import {studyToolbarHTML,questionPanelHTML} from './study-panels.js';
 import {studyBackButton} from './study-controls.js';
 import {correctIds,answerLabels,canSubmitIds} from '../domain/question-format.js';
@@ -59,7 +60,7 @@ export function createPlanningViews({qualification,documents,attempts,currentRun
  function diagnosticHTML(){
   if(!run)return diagnosticsHTML();
   if(runRow.conflict)return `<div class="page-heading"><h1>${mock?'模試':'診断'}の変更が競合しています</h1></div>${conflicts()}`;
-  if(run.status!=='in_progress')return resultHTML();
+  if(assessmentReviewOpen(run))return resultHTML();
   const slot=diagnosticSlots(run)[run.currentIndex],q=slot.attempt.questionSnapshot,last=run.currentIndex===run.size-1;
   const selectedIds=Array.isArray(slot.selectedChoiceId)?slot.selectedChoiceId:slot.selectedChoiceId?[slot.selectedChoiceId]:[];
   const toolbar=studyToolbarHTML(`<details class="assessment-menu"><summary>中断・終了</summary><div class="button-row"><button class="button secondary" data-action="pause-diagnostic">中断する</button><button class="button quiet" data-action="end-diagnostic">終了して結果を見る</button></div></details><p class="page-note">${esc(runTitle)} ${run.currentIndex+1} / ${run.size}問</p>`);

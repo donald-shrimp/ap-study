@@ -1,3 +1,4 @@
+import {answerState,reviewOpen} from './learning-session.js';
 import {practiceOutcome} from './answer-grading.js';
 import {isMultiple,chosenIds,matchesChoiceAnswer,changeSelection} from './question-format.js';
 import {now} from '../utils.js';
@@ -24,6 +25,10 @@ export function openHint(a, at=now()) {
  const phase=complete(a)?'after':'before';a.hintCount++;a.hintEvents.push({step:a.hintCount,at,phase});a.updatedAt=at;
  if(phase==='before'&&a.materialSnapshot.hints[a.hintCount-1].revealsAnswer)a.answerViewedBefore=true;
  return true;
+}
+export function practiceAnswerState(attempt) {
+ const submitted=complete(attempt);
+ return answerState({submitted,viewed:submitted,evaluated:submitted},reviewOpen({timing:'immediate'}));
 }
 export function gradeAttempt(a) {
  if(complete(a))return a.status;

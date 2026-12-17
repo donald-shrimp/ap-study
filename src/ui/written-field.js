@@ -1,6 +1,6 @@
 import {esc} from '../utils.js';
 import {numericInstruction} from '../domain/decimal-answer.js';
-import {caseResponse,canSubmitCaseField,mayViewAnswer,SELF_OUTCOMES} from '../domain/case-study.js';
+import {caseResponse,canSubmitCaseField,SELF_OUTCOMES} from '../domain/case-study.js';
 import {caseCorrectChoiceIds} from '../domain/case-field.js';
 import {feedbackForSlot} from '../domain/case-feedback.js';
 import {questionInlineHTML,questionTextHTML} from './question-text.js';
@@ -53,11 +53,11 @@ function fieldResult(slot,r,feedback) {
   });
 }
 
-function fieldActions(slot,run,response,waitingReview) {
+function fieldActions(slot,run,response,progress) {
   const {field,key,item}=slot;
   const attributes={'data-written-key':key};
   if(response?.submittedAt){
-    const reveal=!waitingReview&&mayViewAnswer(run,key);
+    const reveal=!progress.waitingReview&&progress.states.get(key).canReveal;
     return `<p class="written-field-status">${response.skipped?'未回答':'回答済み'}</p>`+
       (reveal?answerActionsHTML({submit:'written-answer',label:'解答・解説を見る',enabled:true,secondary:true,attributes}):'');
   }
@@ -69,13 +69,13 @@ function fieldActions(slot,run,response,waitingReview) {
   });
 }
 
-export function writtenFieldHTML(slot,run,{showLabel,waitingReview,feedback}) {
+export function writtenFieldHTML(slot,run,{showLabel,progress,feedback}) {
   const {field,key}=slot;
-  const response=caseResponse(run,key);
-  const shown=run.assistance.viewedFields.includes(key)&&mayViewAnswer(run,key);
+  const response=caseResponse(run,key,progress);
+  const {shown}=progress.states.get(key);
   return `<section class="written-field" ${data(key)}>
     ${showLabel?`<h3>${esc(field.label)}</h3>`:''}
     ${fieldInput(field,response,key,shown)}
-    ${shown?fieldResult(slot,response,feedback):fieldActions(slot,run,response,waitingReview)}
+    ${shown?fieldResult(slot,response,feedback):fieldActions(slot,run,response,progress)}
   </section>`;
 }

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {canSubmitValues,gradeValues,practiceOutcome} from '../src/domain/answer-grading.js';
 import {canSubmitIds,changeSelection,matchesChoiceAnswer} from '../src/domain/question-format.js';
 import {canSubmitCaseField,evaluateCaseField} from '../src/domain/case-field.js';
-import {createCaseRun,submitCaseField} from '../src/domain/case-study.js';
+import {createCaseRun,submitCaseField,setCaseResponse,caseProgress,caseResponse,
+  answerCaseField,moveToCaseItem,startCaseReview,rateCaseField,mayViewCaseExplanation} from '../src/domain/case-study.js';
+import {reviewOpen,sessionProgress} from '../src/domain/learning-session.js';
+import {assessmentReviewOpen} from '../src/domain/assessment.js';
 
 const choices = ['a','b','c'].map(id => ({id,label:id.toUpperCase(),text:id}));
 const multi = {choices,type:'multipleChoice',correctChoiceIds:['a','b'],selection:{mode:'exact',count:2}};
@@ -58,4 +61,68 @@ test('rejecting an unknown field cannot leave a phantom skipped answer',()=>{
   const before=structuredClone(run);
   assert.throws(()=>submitCaseField(run,'unknown',undefined,{skip:true}));
   assert.deepEqual(run,before);
+});
+
+const material={status:'reviewed',items:[
+  {id:'a',fields:[{id:'field',type:'singleChoice',choices,correctChoiceIds:['b'],grading:{method:'exactChoiceSet'}}]},
+  {id:'b',fields:[{id:'field',type:'freeText',maxLength:20,grading:{method:'self'}}]}
+]};
+
+test('delayed review does not expose a grade until the learner opens it',()=>{
+  const run=createCaseRun(material,{mode:'exam'});
+  setCaseResponse(run,'a--field','b');
+  answerCaseField(run,'a--field');
+  assert.equal(run.evaluations['a--field'].outcome,'correct');
+  assert.equal(caseResponse(run,'a--field').evaluation,null);
+  assert.equal(caseProgress(run).states.get('a--field').canReveal,false);
+  assert.deepEqual(caseProgress(run).nextItem('a'),{id:'b',wrapped:false});
+  assert.equal(startCaseReview(run),false);
+  moveToCaseItem(run,'b');
+  setCaseResponse(run,'b--field','試しに書いた回答');
+  answerCaseField(run,'b--field');
+  const resumed=JSON.parse(JSON.stringify(run));
+  assert.equal(caseProgress(resumed).waitingReview,true);
+  assert.equal(caseResponse(resumed,'a--field').evaluation,null);
+  assert.equal(startCaseReview(resumed),true);
+  assert.equal(resumed.progress.currentItemId,'a');
+  assert.equal(caseResponse(resumed,'a--field').evaluation.outcome,'correct');
+  assert.equal(caseProgress(resumed).states.get('b--field').shown,false);
+  moveToCaseItem(resumed,'b');
+  assert.equal(caseProgress(resumed).states.get('b--field').needsEvaluation,true);
+  assert.equal(mayViewCaseExplanation(resumed),false);
+  rateCaseField(resumed,'b--field','meets');
+  assert.equal(mayViewCaseExplanation(resumed),true);
+  assert.equal(caseProgress(resumed).reviewed,true);
+});
+
+test('ending early releases only submitted responses and preserves unsent drafts',()=>{
+  const run=createCaseRun(material,{mode:'exam'});
+  setCaseResponse(run,'a--field','a');
+  assert.equal(startCaseReview(run,{partial:true}),false);
+  answerCaseField(run,'b--field',{skip:true});
+  assert.equal(caseProgress(run).canEndEarly,true);
+  assert.equal(startCaseReview(run,{partial:true}),true);
+  assert.equal(run.progress.currentItemId,'b');
+  assert.equal(caseProgress(run).states.get('a--field').canReveal,false);
+  assert.equal(run.responses['a--field'].value,'a');
+  rateCaseField(run,'b--field','notYet');
+  assert.deepEqual(caseProgress(run).nextItem('b'),{id:'a',wrapped:true});
+  answerCaseField(run,'a--field');
+  assert.equal(run.evaluations['a--field'].assisted,true);
+  assert.equal(caseProgress(run).reviewed,true);
+});
+
+test('finished and submitted have separate meanings for assessment and practice',()=>{
+  assert.equal(reviewOpen({timing:'immediate'}),true);
+  assert.equal(reviewOpen({timing:'after-all',allSubmitted:true}),true);
+  assert.equal(reviewOpen({timing:'after-finish',allSubmitted:true}),false);
+  assert.equal(assessmentReviewOpen({status:'in_progress',feedback:'immediate'}),false);
+  assert.equal(assessmentReviewOpen({status:'ended_early'}),true);
+  assert.throws(()=>reviewOpen({timing:'unknown'}));
+  const field={key:'answer',submitted:true,evaluated:true,viewed:true};
+  const item={id:'one',fields:[field]};
+  assert.throws(()=>sessionProgress([item,item],{timing:'immediate'}));
+  const locked=sessionProgress([item],{timing:'after-finish'});
+  assert.equal(locked.states.get('answer').shown,false);
+  assert.equal(locked.reviewed,false);
 });
