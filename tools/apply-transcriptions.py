@@ -46,7 +46,7 @@ def refresh_context_reviews(root,before_bank,after_bank,records,before_context,a
              'beforeBankSHA256':hashlib.sha256((json.dumps(before_bank,ensure_ascii=False,indent=2)+'\n').encode()).hexdigest(),
              'afterBankSHA256':hashlib.sha256((json.dumps(after_bank,ensure_ascii=False,indent=2)+'\n').encode()).hexdigest(),'items':changes}
     filename=f'data/transcription-context-revisions/{digest(changes)[:16]}.json'
-    path=root/filename;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(journal,ensure_ascii=False,indent=2)+'\n')
+    path=root/filename;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(journal,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
     review['sourceMetadataRevisions'].append({'runId':'transcription-integration-'+digest(changes)[:16],
        'revisionRecord':filename,'note':'確認済み文字起こしの表現・版だけを反映。紙ペン分類と理由は保持。変更前の問題と監査を台帳に保存。文字内容の確認者は各transcription-reviewを参照。'})
     review['combinedContextSha256']=digest(after_context)
@@ -203,7 +203,7 @@ def apply(root=ROOT):
             classification['sourceHash']=digest(q)
     if expected_bank is not None and digest(bank)!=digest(expected_bank):
         raise ValueError('Transcription output differs from independently registered AP composition')
-    (root/'data/questions.json').write_text(json.dumps(bank,ensure_ascii=False,indent=2)+'\n')
+    (root/'data/questions.json').write_text(json.dumps(bank,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
     if context:
         context_path.write_text(json.dumps(context,ensure_ascii=False,indent=2)+'\n')
         refresh_context_reviews(root,before_bank,bank,records,before_context,context)
@@ -226,7 +226,7 @@ def apply(root=ROOT):
         'imageRetained':len(retentions),'processed':len(covered),'imageRetainedIds':sorted(retained_ids),
         'remainingReview':len(bank)-len(covered),'displayText':text_count,'preservedExistingText':text_count-len(records),
         'pendingDrafts':len(draft_ids-covered),'packs':packs,'nextBatch':next_batch}
-    (root/'data/transcription-progress.json').write_text(json.dumps(progress,ensure_ascii=False,indent=2)+'\n')
+    (root/'data/transcription-progress.json').write_text(json.dumps(progress,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
     print(f'Independently reviewed transcriptions: {len(records)}/{len(bank)}')
     print(f'Original images retained: {len(retentions)}; coverage: {len(covered)}/{len(bank)}')
     if root==ROOT:
