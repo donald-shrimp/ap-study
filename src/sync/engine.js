@@ -1,10 +1,11 @@
+import {bounded,createSyncSchedule} from './schedule.js';
 import {fromRecord} from '../v2/records.js';
 // Transport-independent synchronization; remote pages and their cursor commit
 // together. The bound UID/store cannot change while an operation is in flight.
 export function createSyncEngine({uid,qualificationId,store,remote,validateAttempt,onRecords=()=>{},onFork=()=>{},onStatus=()=>{},isOnline=()=>navigator.onLine}){
- let stopped=false,running=null,timer,latestScheduled='',lastRun=0,retries=0,rerun=false;
+ let stopped=false,latestScheduled='',retries=0;
+ const cycle=createSyncSchedule(perform);
  const active=()=>!stopped;
- const bounded=operation=>new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('同期通信がタイムアウトしました。')),20000);operation.then(resolve,reject).finally(()=>clearTimeout(timeout));});
  async function download(){
   let cursor=await store.cursor(),more=true,held=false;
   while(active()&&more){
@@ -23,11 +24,11 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
   }
   return held;
  }
- async function perform(){
+ async function perform(pull){
   if(!active()||!isOnline()){onStatus('offline');return;}
-  lastRun=Date.now();onStatus('syncing');
+  onStatus('syncing');
   try{
-   let reread=await download();if(!active())return;
+   let reread=pull&&await download();if(!active())return;
    let items=await store.pending(),blocked=0;
    // A foreign-device import is forked once and retried under its own UUID.
    for(let index=0;index<items.length&&active();index++){
@@ -44,20 +45,17 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
    }
    if(!active())return;if(reread&&items.some(item=>!item.blocked))await download();if(!active())return;
    const remaining=await store.pending({headersOnly:true});retries=0;onStatus(blocked?'blocked':remaining.length?'pending':'synced');
-   if(remaining.some(item=>!item.blocked))timer=setTimeout(()=>run(),15000);
+   if(remaining.some(item=>!item.blocked))cycle.retry(15000);
+   return true;
   }catch(error){if(active()){
    onStatus('error',error);
-   if(isOnline()&&(/unavailable|network-request-failed|deadline-exceeded/.test(error.code||'')||error.message==='同期通信がタイムアウトしました。'))timer=setTimeout(()=>run(),Math.min(60000,15000*2**retries++));
+   if(isOnline()&&(/unavailable|network-request-failed|deadline-exceeded/.test(error.code||'')||error.message==='同期通信がタイムアウトしました。'))cycle.retry(Math.min(60000,15000*2**retries++));
   }}
- }
- function run(){clearTimeout(timer);timer=null;if(stopped)return Promise.resolve();if(running){rerun=true;return running;}
-  running=perform().finally(()=>{running=null;if(rerun&&active()){rerun=false;timer=setTimeout(run,0);}});return running;
  }
  async function schedule(){
   if(stopped)return;const items=await store.pending({headersOnly:true});if(stopped)return;
   const signature=items.map(x=>x.operationId).sort().join('|');if(!signature||signature===latestScheduled)return;
-  latestScheduled=signature;onStatus('pending');clearTimeout(timer);
-  timer=setTimeout(()=>run(),Math.max(1200,15000-(Date.now()-lastRun)));
+  latestScheduled=signature;onStatus('pending');cycle.schedule();
  }
- return {run,schedule,stop:async()=>{stopped=true;clearTimeout(timer);},refresh:()=>{if(Date.now()-lastRun>=60000)return run();return Promise.resolve();}};
+ return {run:cycle.run,schedule,refresh:cycle.refresh,stop:async()=>{stopped=true;cycle.stop();}};
 }

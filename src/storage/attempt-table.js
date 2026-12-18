@@ -7,6 +7,7 @@ const request=operation=>new Promise((resolve,reject)=>{
  operation.onerror=()=>reject(operation.error);
 });
 
+export const MAX_ATTEMPT_BYTES=900000;
 export const recordStores=['meta','materials','attempts','outbox'];
 export function createRecordStores(db){
  db.createObjectStore('meta',{keyPath:'key'});
@@ -54,7 +55,7 @@ export function attemptTable(tx,[owner,qualificationId]){
   const header={owner,qualificationId,id,deviceId,revision,materialId};
   attempts.put({...header,version:3,data:record,position});
   if(enqueue){
-   const blocked=new TextEncoder().encode(JSON.stringify(outgoingRecord(joined))).length>900000;
+   const blocked=new TextEncoder().encode(JSON.stringify(outgoingRecord(joined))).length>MAX_ATTEMPT_BYTES;
    tx.objectStore('outbox').put({...header,operationId:`${id}:${revision}`,blocked});
   }
  }

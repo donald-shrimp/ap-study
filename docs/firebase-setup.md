@@ -22,7 +22,11 @@ npx firebase deploy --only firestore:rules,firestore:indexes --project hito-mon
 
 ## 2. 大きな教材スナップショットを検索対象から外す
 
-Firestoreの「インデックス」→「単一フィールド」から、コレクションID `attempts`、フィールド `payload` のインデックス除外を追加する。教材の本文・画像参照は検索しないため、その配下を含めてインデックス不要。並び順と差分取得に使う `updatedAt` は除外しない。CLIなら `firestore.indexes.json` がこの設定を行う。
+2026-12-18の本番確認では自動インデックスの除外は0件。リポジトリの [firestore.indexes.json](../firestore.indexes.json) は次回適用する設定案で、本番への反映は別作業。
+
+- 対象は `attemptsV2`、`resourcesV2`、`learningV2`、`personalV2`、`cardsV2`、`writtenV2` の6つ。Firestoreの「インデックス」→「自動」（旧「単一フィールド」）で各コレクションIDの `payload` と配下の自動インデックスだけを除外する。並び順と差分取得に使う文書直下の `updatedAt` は残す。
+- 適用前に本番の最新設定と突き合わせ、別の用途のインデックスを削除しないこと、他のクライアントが `payload` 配下を条件検索していないことを確認する。今回の最適化でルールの再公開やプラン変更は不要。適用後は実アカウントで別端末への復元・追加回答の同期を確認する。
+- 除外による削減対象は索引の保存量と更新処理。文書の読み取り・書き込み回数の測り方は[同期と利用規模](sync-capacity.md)を参照。
 
 ## 3. アプリで試す
 
@@ -60,6 +64,10 @@ npm run test:sync
 Auth／Firestore Emulatorは localhost の `?firebase-emulator=1` のときだけ使う。本番URLのクエリからEmulatorへ切り替えることはできない。Google OAuthの実サービス・Android実機の確認をEmulator結果で代用しない。
 
 <a id="planning-rules"></a>
+
+---
+
+以下は個別機能を導入した当時の記録。旧コレクション名に対する設定は再実行せず、現行のインデックスは上の手順2を参照する。
 
 ## 受験日・計画・診断を同期するための追加設定（2026-10-07）
 

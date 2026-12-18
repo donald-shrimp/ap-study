@@ -1,3 +1,4 @@
+import {writeRecord} from './document-write.js';
 import {encodeResource} from '../v2/resources.js';
 import * as sdk from '../../assets/vendor/firebase.js';
 import {firebaseConfig} from './config.js';
@@ -44,7 +45,7 @@ export function createFirebaseClient(){
     if(old?.operationId===item.operationId)return {remote:old};
     if((old?.revision||0)!==item.remoteRevision)return {conflict:true,remote:old};
     const value={version:2,kind:item.kind,revision:item.remoteRevision+1,operationId:item.operationId,deviceId:item.deviceId,payload:encodeResource(item.kind,item.payload),updatedAt:sdk.serverTimestamp()};
-    tx.set(ref,value);return {remote:{id:item.id,...value}};
+    writeRecord(tx,ref,old,value);return {remote:{id:item.id,...value}};
    });}catch(error){
     // Revision Rules may reject a transaction that raced another commit before
     // its precondition is evaluated. Distinguish this from missing permissions
@@ -79,11 +80,11 @@ export function createFirebaseClient(){
     const sameResult=remote&&remote.payload.evaluation&&item.payload.evaluation&&resultKey(remote.payload)===resultKey(item.payload);
     if(sameResult&&item.payload.assistance.hintCount>remote.payload.assistance.hintCount){
      const revision=Math.max(remote.revision,item.revision)+1;
-     tx.set(ref,{...remote,revision,operationId:`${item.id}:${revision}`,payload:{...remote.payload,assistance:item.payload.assistance,updatedAt:item.payload.updatedAt},updatedAt:sdk.serverTimestamp()});return 'ack';
+     writeRecord(tx,ref,remote,{...remote,revision,operationId:`${item.id}:${revision}`,payload:{...remote.payload,assistance:item.payload.assistance,updatedAt:item.payload.updatedAt},updatedAt:sdk.serverTimestamp()});return 'ack';
     }
     if(remote?.deviceId!==undefined&&remote.deviceId!==item.deviceId)return 'fork';
     if(remote&&remote.revision>=item.revision)return 'ack';
-    tx.set(ref,{version:2,deviceId:item.deviceId,revision:item.revision,operationId:item.operationId,payload:item.payload,updatedAt:sdk.serverTimestamp()});return 'stored';
+    writeRecord(tx,ref,remote,{version:2,deviceId:item.deviceId,revision:item.revision,operationId:item.operationId,payload:item.payload,updatedAt:sdk.serverTimestamp()});return 'stored';
    });
   }
  };
