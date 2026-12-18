@@ -1,5 +1,8 @@
 """Measure real practice transitions with a disposable local Chromium profile."""
+import json
+from pathlib import Path
 import shutil
+from browser_storage import open_data_management
 from statistics import median
 from playwright.sync_api import sync_playwright
 
@@ -16,6 +19,18 @@ with sync_playwright() as p:
       });
       observer.observe(document,{childList:true,subtree:true});
       window.scans=0;
+      window.contextsRead=0;
+      for(const method of ['get','getAll']){
+        const read=IDBObjectStore.prototype[method];
+        IDBObjectStore.prototype[method]=function(...args){
+          const request=read.apply(this,args);
+          if(this.name==='meta')request.addEventListener('success',()=>{
+            const result=method==='get'?[request.result]:request.result;
+            window.contextsRead+=result.filter(r=>r?.row?.kind==='context').length;
+          });
+          return request;
+        };
+      }
       const getAll=IDBIndex.prototype.getAll;
       IDBIndex.prototype.getAll=function(...args){
         if(this.objectStore.name==='attempts')window.scans++;
@@ -60,6 +75,7 @@ with sync_playwright() as p:
                 page.goto('http://127.0.0.1:4173/ap/?part=objective&entry=home')
             page.locator('.quick-start').wait_for()
             samples.append(page.evaluate('[Math.round(window.homeReady),window.scans]'))
+            assert page.evaluate('window.contextsRead')==0, entry
         print(entry,median(t for t,_ in samples[1:]),'ms',sum(n for _,n in samples[1:]),'full reads',flush=True)
         assert all(n==1 for _,n in samples), (entry,samples)
     results = page.evaluate("""async()=>{
@@ -95,5 +111,14 @@ with sync_playwright() as p:
         rows=[r[name] for r in results[1:]]
         print(name,median(t for t,_ in rows),'ms',sum(n for _,n in rows),'full reads',flush=True)
         assert all(r[name][1]==0 for r in results), (name,results)
+    page.reload()
+    page.locator('.quick-start').wait_for()
+    page.locator('#settings-button').click()
+    open_data_management(page)
+    with page.expect_download() as event:
+        page.locator('#export-state').click()
+    backup=json.loads(Path(event.value.path()).read_bytes())
+    contexts={d['payload']['attemptId'] for d in backup['learningBackup']['documents'] if d['kind']=='context'}
+    assert all('history-'+str(i) in contexts for i in range(7300))
     assert not errors,errors
     browser.close()

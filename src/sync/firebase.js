@@ -83,7 +83,7 @@ export function createFirebaseClient(){
     }
     if(remote?.deviceId!==undefined&&remote.deviceId!==item.deviceId)return 'fork';
     if(remote&&remote.revision>=item.revision)return 'ack';
-    tx.set(ref,{version:2,deviceId:item.deviceId,revision:item.revision,operationId:item.operationId,payload:item.payload,updatedAt:sdk.serverTimestamp()});return 'ack';
+    tx.set(ref,{version:2,deviceId:item.deviceId,revision:item.revision,operationId:item.operationId,payload:item.payload,updatedAt:sdk.serverTimestamp()});return 'stored';
    });
   }
  };

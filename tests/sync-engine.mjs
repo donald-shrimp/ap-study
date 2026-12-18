@@ -51,3 +51,32 @@ test('大きすぎる記録は端末に残し、通信しない',async()=>{
  const store=local([{...item,blocked:true}]);let sent=false,status;
  const engine=create(store,{pull:async()=>({rows:[],cursor:null,more:false}),push:async()=>{sent=true;}},{onStatus:value=>status=value});await engine.run();assert.equal(status,'blocked');assert.equal(sent,false);assert.equal((await store.pending()).length,1);await engine.stop();
 });
+
+test('通常の書き込み直後の再取得を省き、並行更新を次回の取得で取りこぼさない',async()=>{
+ const store=local([item]),cursors=[];
+ const before={seconds:1,id:'before'},after={seconds:2,id:'other'};
+ const other={id:'other',payload:record('other'),revision:1,deviceId:'device-two',version:2};
+ const engine=create(store,{
+  pull:async(uid,q,cursor)=>{
+   cursors.push(cursor);
+   return cursor?{rows:[other],cursor:after,more:false}:{rows:[],cursor:before,more:false};
+  },push:async()=>'stored'
+ });
+ await engine.run();
+ assert.deepEqual(cursors,[null]);assert.equal((await store.pending()).length,0);
+ await engine.run();
+ assert.deepEqual(cursors,[null,before]);assert.equal(store.records.get('other').id,'other');
+ await engine.stop();
+});
+
+test('送信中にクラウド側で統合された回答は直ちに再取得し、反映が済むまで同期完了にしない',async()=>{
+ const store=local([item]),events=[];
+ let written=false;
+ const merged={id:item.id,payload:item.payload,version:2,revision:3,deviceId:item.deviceId};
+ const engine=create(store,{
+  pull:async()=>({rows:written?[merged]:[],cursor:null,more:false}),
+  push:async()=>{written=true;return 'ack';}
+ },{onRecords:async rows=>{if(rows.length){await new Promise(resolve=>setTimeout(resolve,5));events.push('applied');}},
+  onStatus:status=>events.push(status)});
+ await engine.run();assert.deepEqual(events,['syncing','applied','synced']);await engine.stop();
+});

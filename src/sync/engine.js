@@ -13,20 +13,21 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
     if(row.version!==2||row.id!==row.payload?.id||!Number.isInteger(row.revision)||row.revision<1||typeof row.deviceId!=='string')throw new Error('同期データの形式を確認できません。');
     validateAttempt(fromRecord(row.payload));
    }
-   const pending=new Map((await store.pending({headersOnly:true})).map(item=>[item.id,item]));
+   const pending=page.rows.length?new Map((await store.pending({headersOnly:true})).map(item=>[item.id,item])):null;
    for(const row of page.rows){const item=pending.get(row.id);if(item&&item.deviceId!==row.deviceId){
     const fork=await store.forkPending(item.id,item.revision);if(!active())return;if(fork)onFork(fork);
    }else if(item)held=true;}
    // A pending local revision prevents applying that remote row. Keep the
    // durable cursor behind it until the upload is acknowledged, then reread it.
-   const changed=await store.mergeRemote(page.rows,held?null:page.cursor);if(!active())return;onRecords(changed);cursor=page.cursor;more=page.more;
+   const changed=await store.mergeRemote(page.rows,held?null:page.cursor);if(!active())return;await onRecords(changed);cursor=page.cursor;more=page.more;
   }
+  return held;
  }
  async function perform(){
   if(!active()||!isOnline()){onStatus('offline');return;}
   lastRun=Date.now();onStatus('syncing');
   try{
-   await download();if(!active())return;
+   let reread=await download();if(!active())return;
    let items=await store.pending(),blocked=0;
    // A foreign-device import is forked once and retried under its own UUID.
    for(let index=0;index<items.length&&active();index++){
@@ -34,11 +35,14 @@ export function createSyncEngine({uid,qualificationId,store,remote,validateAttem
     if(item.owner!==`uid:${uid}`||item.qualificationId!==qualificationId)throw new Error('送信先のアカウントが一致しません。');
     validateAttempt(fromRecord(item.payload));
     const result=await bounded(remote.push(uid,qualificationId,item));if(!active())return;
+    // Only an exact write can wait for the next normal pull. Leave the
+    // cursor at the last downloaded page, including for concurrent writers.
+    if(result!=='stored')reread=true;
     if(result==='fork'){
      const fork=await store.forkPending(item.id,item.revision);if(fork){onFork(fork);items.push(...(await store.pending()).filter(x=>x.id===fork.after));}
     }else await store.acknowledge(item.id,item.revision);
    }
-   if(!active())return;if(items.some(item=>!item.blocked))await download();if(!active())return;
+   if(!active())return;if(reread&&items.some(item=>!item.blocked))await download();if(!active())return;
    const remaining=await store.pending({headersOnly:true});retries=0;onStatus(blocked?'blocked':remaining.length?'pending':'synced');
    if(remaining.some(item=>!item.blocked))timer=setTimeout(()=>run(),15000);
   }catch(error){if(active()){

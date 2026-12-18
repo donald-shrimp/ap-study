@@ -315,6 +315,7 @@ async function start(id, options=null, previous=state.session) {
 }
 async function resume(id) {
  const token=++navigation,boundStore=store,identity=await boundStore.identity(),source=await boundStore.remoteDevice(id);if(token!==navigation||boundStore!==store)return;
+ await learning?.loadContexts([id]);if(token!==navigation||boundStore!==store)return;
  if(!complete(state.attempts.find(a=>a.id===id)||{})&&identity.owner.startsWith('uid:')&&source&&source!==identity.deviceId&&!learning?.hasContext(id)&&learning?.status()!=='synced')await account?.prepareLearning?.();
  if(token!==navigation||boundStore!==store)return;
  const changed=new Set();learning?.apply(changed);
@@ -565,9 +566,10 @@ $('#export-state').addEventListener('click',async()=>{
  const target=store,token=navigation;
  try{
   await personal?.flush();await written?.flush({allowUncommitted:true});await saves;
+  const learningBackup=corruptRaw===null?await learning?.backup():undefined;
   if(target!==store||token!==navigation){notice('保存先が変わりました。もう一度書き出してください。');return;}
   const text=corruptRaw??serializeBackup(encodeState({...state,workspaceBackup:planner?.backup(),
-   learningBackup:learning?.backup(),writtenBackup:written?.backup()},qualification.id));
+   learningBackup,writtenBackup:written?.backup()},qualification.id));
   download(text,`${qualification.id}-study-record-${day(now())}.json`,true);
  }catch(error){notice('学習記録を書き出せませんでした。'+error.message);}
 });
@@ -599,10 +601,11 @@ $('#import-state').addEventListener('change',async e=>{
   let candidate=validateState(decodeState(value,qualification.id)),workspaceBackup=candidate.workspaceBackup,writtenBackup=candidate.writtenBackup;delete candidate.writtenBackup;planner?.validateBackup(workspaceBackup);written?.validateBackup(writtenBackup);learning?.validateBackup(candidate.learningBackup,candidate.attempts);
   if(signedIn){candidate={...mergeBackupState(state,candidate),workspaceBackup,writtenBackup,learningBackup:candidate.learningBackup};if(!confirm('新形式のバックアップをこのアカウントへ追加します。既存の学習記録・計画は保持します。取り込みますか？'))return;}else if((state.attempts.length||corruptRaw!==null)&&!confirm('通常演習の記録と教材編集を、ファイルの内容で置き換えます。計画・診断・模試は追加し、既存のものは残します。先に書き出して保管してください。読み込みますか？'))return;
   await personal?.flush();await saves;if(store!==target)throw new Error('保存先が変わりました。記録は変更していません。');
+  if(signedIn&&candidate.learningBackup)await learning?.loadContexts(candidate.learningBackup.documents.filter(d=>d.kind==='context').map(d=>d.payload.attemptId));
   const learningOperations=learning?.restoreOperations(candidate.learningBackup)||[];delete candidate.workspaceBackup;delete candidate.learningBackup;delete candidate.writtenBackup;if(candidate.view==='flashcards')candidate.view='home';
   $('#save-state').textContent='保存中…';
-  try{await target.write(candidate,{replace:!signedIn,learningOperations});await learning?.bind();}catch(error){$('#save-state').textContent=storageOK?'この端末に保存済み':'保存できていません';throw new Error('学習記録を取り込めませんでした。現在の記録と計画は変更していません。 '+error.message);}
-  state=candidate;learning?.apply();corruptRaw=null;storageOK=true;setSyncStatus('local','synced');saveVersion++;rebuildProgress();$('#save-state').textContent='この端末に保存済み';notice('');
+  try{await target.write(candidate,{replace:!signedIn,learningOperations});}catch(error){$('#save-state').textContent=storageOK?'この端末に保存済み':'保存できていません';throw new Error('学習記録を取り込めませんでした。現在の記録と計画は変更していません。 '+error.message);}
+  state=candidate;await learning?.bind();corruptRaw=null;storageOK=true;setSyncStatus('local','synced');saveVersion++;rebuildProgress();$('#save-state').textContent='この端末に保存済み';notice('');
   let result;
   try{await written?.restoreBackup(writtenBackup);await personal?.importNotes(candidate.readingNotes,{keepExisting:signedIn});result=await planner?.restoreBackup(workspaceBackup);}catch(error){render();$('#settings-status').textContent='通常演習の記録は読み込み済みです。分野メモ・受験日・計画・診断の取り込みを完了できませんでした。同じファイルを選んで再試行できます。 '+error.message;return;}
   if(qualification.studyContext)await content.loadStudyContext().then(value=>studyContext=value).catch(error=>notice(error.message));render();
@@ -648,10 +651,20 @@ async function switchOwner(owner,{restore=false}={},startupChanges){
  }finally{if(!initializing){main.inert=false;document.querySelector('.sidebar').inert=false;}controls.forEach(id=>$("#"+id).disabled=false);updateTextSize();}
 }
 function validateSyncAttempt(a){const probe={...makeState(),attempts:[a]};validateState(probe);if(a.qualificationId!==qualification.id||!a.questionSnapshot)throw new Error('同期対象の問題情報がありません。');}
-function remoteRecords(records){
+async function remoteRecords(records){
+ if(!records.length)return;
+ const target=store;
+ await learning?.loadContexts(records.filter(a=>!complete(a)).map(a=>a.id));
+ if(target!==store)return;
  const incoming=records.filter(a=>a.id!==state.currentId);if(!incoming.length)return;
  const byId=new Map(state.attempts.map(a=>[a.id,a]));for(const a of incoming)byId.set(a.id,a);
- state.attempts=[...byId.values()].sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id));learning?.apply();progress.update(incoming);
+ state.attempts=[...byId.values()].sort((a,b)=>a.startedAt.localeCompare(b.startedAt)||a.id.localeCompare(b.id));
+ // Settings can arrive before their answers. Persist that projection even
+ // when the next settings pull contains no changes.
+ const projected=new Set(),changed=learning?.apply(projected);
+ progress.update(incoming);
+ if(changed)await save({changedAttempts:[...projected],progressChanged:false});
+ if(target!==store)return;
  if(!['study','planning','flashcards'].includes(state.view))render(false);
 }
 function remoteFork({before,after,data}){
@@ -735,8 +748,9 @@ try {
    go(view,{changedAttempts});
   },onNotice:notice,onChanged:()=>account?.workspaceChanged(),getReviewCount:()=>reviewQuestions().length,download,getTargetPart:()=>targetPartId,getCaseRuns:()=>written?.allRuns()||[]});
   learning=createLearningFeature({qualification,getStore:()=>store,getState:()=>state,onNotice:notice,onUpdate:changedAttempts=>{
-   save({changedAttempts,checkForNewAttempts:true,progressChanged:false});
+   const saved=save({changedAttempts,checkForNewAttempts:true,progressChanged:false});
    if(!['study','planning','flashcards'].includes(state.view))render(false);
+   return saved;
   }});
   const changed=new Set();await learning.bind(changed);
   if(qualification.cases){written=createWrittenFeature({qualification,rootPath:appRoot.pathname,content,getStore:()=>store,onUpdate:()=>{if(isWritten())render(false);},onChanged:()=>account?.writtenChanged(),onNotice:notice,getPlanViews:()=>planner?.views(),getTargetPart:()=>targetPartId,studyAllowed,getOnline:()=>online,getSavedAssets:savedAssetURLs});

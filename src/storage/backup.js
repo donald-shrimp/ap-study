@@ -1,3 +1,4 @@
+import {packRun,unpackRun} from '../domain/assessment-record.js';
 import {splitQuestion,joinQuestion,materialKey,restoreQuestion} from '../domain/question-record.js';
 import {makeState} from '../domain/study.js';
 
@@ -19,33 +20,9 @@ function materialBudget(){
   if(remaining<0)throw Error('復元する教材の合計が128MBを超えています。現在の記録は変更していません。');
  };
 }
-const list=value=>value==null?[]:Array.isArray(value)?[...value]:[value];
 const only=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(k=>keys.includes(k));
 function check(condition){
  if(!condition)throw Error('バックアップを確認できません。現在の記録は変更していません。');
-}
-
-function packRun(run,pack){
- const {slots,currentChoiceId,responses,version,...session}=run;
- return {...session,version:3,draft:list(currentChoiceId),
-  responses:Object.fromEntries(Object.entries(responses).map(([id,v])=>[id,v===null?null:list(v)])),
-  slots:slots.map(({attempt,...slot})=>({...slot,record:pack(attempt)}))};
-}
-
-function unpackRun(run,unpack){
- const {slots,draft,responses,version,...session}=run;
- check(version===3&&Array.isArray(slots)&&Array.isArray(draft)&&responses&&typeof responses==='object'&&!Array.isArray(responses));
- const restored=slots.map(({record,...slot})=>({...slot,attempt:unpack(record)}));
- const byId=new Map(restored.map(slot=>[slot.id,slot]));
- function selection(slot,values){
-  check(slot&&Array.isArray(values)&&values.length>0&&values.length<=20);
-  if(slot.attempt.questionSnapshot.type==='multipleChoice')return [...values];
-  check(values.length===1);
-  return values[0];
- }
- return {...session,version:2,slots:restored,
-  currentChoiceId:draft.length?selection(restored[session.currentIndex],draft):null,
-  responses:Object.fromEntries(Object.entries(responses).map(([id,v])=>[id,v===null?null:selection(byId.get(id),v)]))};
 }
 
 export function encodeState(state,qualificationId){

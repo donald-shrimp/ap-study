@@ -174,7 +174,7 @@ def read_written_material(page):
         const store=createLocalStore({qualificationId,rootPath:root.pathname});
         try{
             const identity=await store.identity();
-            const key=Object.keys(localStorage).find(k=>k.startsWith(`hitomon-v2:${root.pathname}:${identity.owner}:${qualificationId}:written-view`)&&
+            const key=Object.keys(localStorage).find(k=>k.startsWith(`hitomon-v3:${root.pathname}:${identity.owner}:${qualificationId}:written-view`)&&
                 (!k.includes('written-view:')||k.endsWith(':'+document.documentElement.dataset.examPart)));
             const id=JSON.parse(localStorage.getItem(key)).currentId;
             const {createWorkspaceStore}=await import(new URL('src/storage/workspace.js',root));

@@ -105,7 +105,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const run=edits.draft(currentId)||row(currentId)?.payload;
   return run?.examPartId===partId()?run:null;
  };
- const checkpointKey=(identity,examPartId=partId())=>`hitomon-v2:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
+ const checkpointKey=(identity,examPartId=partId())=>`hitomon-v3:${rootPath}:${identity.owner}:${qualification.id}:written-view${qualification.examParts.filter(p=>p.unit==='cases').length>1?':'+examPartId:''}`;
  let cpKey;
  function checkpoint(){try{localStorage.setItem(cpKey,JSON.stringify({currentId,view,contexts,browsePackId,studyMode,reflectionReturnRunId,reflection:reflection.revision?reflection:undefined,splitPositions,cursor:current()?Object.fromEntries(['currentItemId','bodyScroll','questionScroll','pane'].map(k=>[k,current().progress[k]])):null}));}catch{}}
  async function bind({loadMaterial=true}={}){detachLayout();await flush();const token=++generation;await workspace?.close();const identity=await getStore().identity();if(token!==generation)return;workspace=createWorkspaceStore({...identity,rootPath,namespaceName:'written',validate});rows=await workspace.read();if(workspace.error())throw workspace.error();const [materials,revisions,feedback]=loadMaterial?await Promise.all([content.loadCases(),content.loadCaseAnswerSets(),content.loadCaseFeedback()]):[[],{},{}];

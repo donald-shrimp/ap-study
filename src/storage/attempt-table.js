@@ -1,4 +1,5 @@
-import {splitQuestion,joinQuestion,materialKey,createQuestionRestorer,validateQuestionData} from '../domain/question-record.js';
+import {splitQuestion,joinQuestion,createQuestionRestorer,validateQuestionData} from '../domain/question-record.js';
+import {createMaterialStore,materialTable} from './material-table.js';
 import {outgoingRecord} from '../v2/records.js';
 
 const request=operation=>new Promise((resolve,reject)=>{
@@ -9,10 +10,10 @@ const request=operation=>new Promise((resolve,reject)=>{
 export const recordStores=['meta','materials','attempts','outbox'];
 export function createRecordStores(db){
  db.createObjectStore('meta',{keyPath:'key'});
- for(const name of ['materials','attempts','outbox']){
+ createMaterialStore(db);
+ for(const name of ['attempts','outbox']){
   const store=db.createObjectStore(name,{keyPath:['owner','qualificationId','id']});
   store.createIndex('namespace',['owner','qualificationId']);
-  if(name==='materials')store.createIndex('question',['owner','qualificationId','questionId']);
  }
 }
 
@@ -20,21 +21,15 @@ export function createRecordStores(db){
 // resolve a new edition against the last committed set, even during import.
 export function attemptTable(tx,[owner,qualificationId]){
  const restoreQuestion=createQuestionRestorer();
- const materials=tx.objectStore('materials'),attempts=tx.objectStore('attempts');
- const scope=[owner,qualificationId],byId=new Map(),byContent=new Map();
+ const attempts=tx.objectStore('attempts'),scope=[owner,qualificationId];
+ const {load,edition,get}=materialTable(tx,scope);
  const namespace=store=>store.index('namespace');
  const fail=()=>{throw Error('保存した教材と学習記録の対応を確認できません。');};
 
- async function load(questionIds){
-  const rows=questionIds
-   ?(await Promise.all([...new Set(questionIds)].map(id=>request(materials.index('question').getAll([...scope,id]))))).flat()
-   :await request(namespace(materials).getAll(scope));
-  for(const row of rows)byId.set(row.id,row.snapshot);
- }
  function resolve(row){
   if(row?.version!==3||row.owner!==owner||row.qualificationId!==qualificationId
-    ||row.data?.id!==row.id||row.data.qualificationId!==qualificationId||!byId.has(row.materialId))fail();
-  return joinQuestion(row.data,byId.get(row.materialId),row.position);
+    ||row.data?.id!==row.id||row.data.qualificationId!==qualificationId)fail();
+  return joinQuestion(row.data,get(row.materialId),row.position);
  }
  async function read(changes){
   const [rows]=await Promise.all([
@@ -49,16 +44,6 @@ export function attemptTable(tx,[owner,qualificationId]){
    const store=tx.objectStore(name);
    for(const key of await request(namespace(store).getAllKeys(scope)))store.delete(key);
   }));
- }
- function edition(snapshot){
-  const key=materialKey(snapshot);
-  if(!byContent.size)for(const [id,value] of byId)byContent.set(materialKey(value),id);
-  if(byContent.has(key))return byContent.get(key);
-  const id=crypto.randomUUID();
-  materials.add({owner,qualificationId,id,questionId:snapshot.question.id,snapshot});
-  byId.set(id,snapshot);
-  byContent.set(key,id);
-  return id;
  }
  function put({id,revision,deviceId,data},enqueue,previousMaterialId){
   const {snapshot,record,position}=splitQuestion(data);

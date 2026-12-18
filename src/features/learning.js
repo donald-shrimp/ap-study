@@ -1,7 +1,8 @@
 import {validateLearning,learningId,contextPayload,applyLearning,qualificationScopeCheck,contextMatchesQuestion} from '../domain/learning-state.js';
+import {complete} from '../domain/study.js';
 import {setSyncStatus} from '../ui/sync-status.js';
 export function createLearningFeature({qualification,getStore,getState,onUpdate,onNotice}){
- let store,generation=0,status='guest';
+ let store,readable=false,generation=0,status='guest';
  const rows=new Map(),notified=new Set(),inScope=qualificationScopeCheck(qualification);
  function index(next,replace){
   if(replace)rows.clear();
@@ -15,9 +16,15 @@ export function createLearningFeature({qualification,getStore,getState,onUpdate,
  }
  function show(kind,error){status=kind;setSyncStatus('learning',kind,error);}
  async function bind(changedAttempts){
-  const token=++generation,boundStore=getStore().learningStore();store=boundStore;rows.clear();notified.clear();
-  let next,identity;try{next=await boundStore.read();identity=await boundStore.identity();}catch{if(token===generation)show('error');return;}
-  if(token!==generation||boundStore!==store)return;index(next,true);apply(changedAttempts);show(identity.owner.startsWith('uid:')?'pending':'guest');
+  const token=++generation,boundStore=getStore().learningStore();store=boundStore;readable=false;rows.clear();notified.clear();
+  let next,identity;
+  try{
+   const {attempts,currentId}=getState();
+   const ids=attempts.filter(a=>!complete(a)||a.id===currentId).map(a=>a.id);
+   next=await boundStore.readSession(ids);
+   identity=await boundStore.identity();
+  }catch{if(token===generation)show('error');return;}
+  if(token!==generation||boundStore!==store)return;readable=true;index(next,true);apply(changedAttempts);show(identity.owner.startsWith('uid:')?'pending':'guest');
  }
  function operation(kind,payload){payload=validateLearning(kind,payload);const id=learningId(kind,payload),old=rows.get(id);return {id,kind,payload,expectedLocalRevision:old?.localRevision||0};}
  function contextOperation(a){const p=contextPayload(a);return p?operation('context',p):null;}
@@ -31,14 +38,24 @@ export function createLearningFeature({qualification,getStore,getState,onUpdate,
     for(const row of next)if(row.discarded)notified.add(row.operationId);
     onNotice('別端末で確定した学習設定を使用しました。変更したい場合はもう一度指定できます。');
    }
-   if(changed)onUpdate([...attempts]);
+   if(changed)await onUpdate([...attempts]);
   }
  }
  const refresh=async()=>{const token=generation,boundStore=store,next=await boundStore.read();if(token===generation&&boundStore===store)await accept(next,{remote:true});};
- function backup(){
+ async function loadContexts(ids){
+  const missing=ids.filter(id=>!rows.has('context--'+id));
+  if(!missing.length)return;
+  const token=generation,boundStore=store,next=await boundStore.readContexts(missing);
+  if(token!==generation||boundStore!==store)return;
+  // A newer local edit or remote delivery may have won while we were waiting.
+  for(const row of next)if(!rows.has(row.id))rows.set(row.id,row);
+ }
+ async function backup(){
+  const token=generation,boundStore=store,all=readable?await boundStore.read():[...rows.values()];
+  if(token!==generation||boundStore!==store)throw Error('保存先が変わりました。もう一度書き出してください。');
   const byId=new Map(getState().attempts.map(a=>[a.id,a]));
   const documents=[];
-  for(const {kind,payload} of rows.values()){
+  for(const {kind,payload} of all){
    if(kind==='context'&&!matches(payload,byId.get(payload.attemptId)))continue;
    documents.push({kind,payload});
   }
@@ -68,7 +85,7 @@ export function createLearningFeature({qualification,getStore,getState,onUpdate,
   for(const row of rows.values())if(row.kind==='deferred'&&row.payload.value)ids.push(row.payload.questionId);
   return ids;
  }
- return {bind,operation,contextOperation,clearDeferredOperations,accept,refresh,apply,store:()=>store,
+ return {bind,loadContexts,operation,contextOperation,clearDeferredOperations,accept,refresh,apply,store:()=>store,
   hasContext,deferredIds,hasQuestionSetting:(kind,id)=>rows.has(kind+'--'+id),
   onRows:next=>accept(next,{remote:true}),onStatus:show,status:()=>status,backup,validateBackup,restoreOperations};
 }

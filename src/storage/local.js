@@ -231,10 +231,31 @@ export function createLocalStore({qualificationId,rootPath='/',key,validate,owne
    try{const result=await callback(tx.objectStore('meta'));await done;return result;}catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
   });queue=operation;return operation;
  }
+ // A completed attempt does not need its separate resume document on the
+ // home screen. Keep the full read for synchronization and portable backups.
+ async function readLearning({attemptIds,preferences=false}={}){
+  await queue.catch(()=>{});
+  const db=await database(),tx=db.transaction('meta'),meta=tx.objectStore('meta'),done=finished(tx);
+  const requests=[];
+  if(!attemptIds)requests.push(request(meta.getAll(learningRange())));
+  else{
+   if(preferences){
+    for(const kind of ['desk','deferred']){
+     const prefix=learningKey(kind+'--');
+     requests.push(request(meta.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'))));
+    }
+   }
+   for(const id of new Set(attemptIds))requests.push(request(meta.get(learningKey('context--'+id))));
+  }
+  const [results]=await Promise.all([Promise.all(requests),done]);
+  return results.flat().filter(Boolean).map(value=>value.row);
+ }
  function learningStore(){return {
   cursor:async()=>(await learningCursorStore()).cursor(),setCursor:async cursor=>(await learningCursorStore()).setCursor(cursor),
   identity:async()=>{await database();return {owner,deviceId,qualificationId};},
-  read:async()=>{await queue.catch(()=>{});const db=await database(),tx=db.transaction('meta'),done=finished(tx),values=await request(tx.objectStore('meta').getAll(learningRange()));await done;return values.map(v=>v.row);},
+  read:()=>readLearning(),
+  readSession:attemptIds=>readLearning({attemptIds,preferences:true}),
+  readContexts:attemptIds=>readLearning({attemptIds}),
   merge:remote=>learningTransaction(async meta=>{
    if(remote.version!==2||!Number.isInteger(remote.revision)||remote.revision<1||typeof remote.deviceId!=='string'||typeof remote.operationId!=='string'||remote.id!==learningId(remote.kind,remote.payload))throw new Error('学習設定の同期形式を確認できません。');
    const payload=validateLearning(remote.kind,remote.payload),old=(await request(meta.get(learningKey(remote.id))))?.row;
