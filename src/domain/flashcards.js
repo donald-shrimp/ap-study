@@ -9,6 +9,14 @@ export function validateDeck(deck,qualification,questions){
   seen.add(c.id);
  }return deck;
 }
+export function validateCardBackup(data,qualificationId){
+ if(data?.format!=='hitomon-card-record'||data.version!==2||data.qualificationId!==qualificationId||
+    Object.keys(data).some(k=>!['format','version','qualificationId','events'].includes(k))){
+  throw Error('この資格の単語帳の記録ではありません。');
+ }
+ validateCardEvents(data.events);
+ return data;
+}
 export function validateCardEvents(events){
  if(!Array.isArray(events)||events.length>20000)throw new Error('単語帳の記録は2万件以内で指定してください。');
  const ids=new Set();for(const e of events){if(!e||Object.keys(e).some(k=>!['id','cardId','cardVersion','outcome','at'].includes(k))||!id(e.id)||ids.has(e.id)||!id(e.cardId)||!Number.isInteger(e.cardVersion)||e.cardVersion<1||!['recalled','again'].includes(e.outcome)||typeof e.at!=='string'||Number.isNaN(new Date(e.at).valueOf())||new Date(e.at).toISOString()!==e.at)throw new Error('単語帳の記録の形式が正しくありません。');ids.add(e.id);}return events;

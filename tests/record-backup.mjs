@@ -5,11 +5,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {createAttempt,makeState,openHint,selectAnswer,gradeAttempt,finalizeAttempt} from '../src/domain/study.js';
+import {createAttempt,makeState,openHint,selectAnswer,toggleChoice,gradeAttempt,finalizeAttempt} from '../src/domain/study.js';
 import {createDiagnostic,submitDiagnostic} from '../src/domain/diagnostic.js';
 import {createMock} from '../src/domain/mock.js';
-import {createCaseRun} from '../src/domain/case-study.js';
+import {createCaseRun,setCaseResponse} from '../src/domain/case-study.js';
 import {encodeState,decodeState} from '../src/storage/backup.js';
+import {convertBackup} from '../tools/convert-study-backup.mjs';
 import {convertStudyV3} from '../tools/convert-study-v3.mjs';
 import {encodeState as writeV2} from '../tools/study-backup-v2.mjs';
 
@@ -96,4 +97,52 @@ test('変換CLIは入力と既存の出力を上書きしない',t=>{
  assert.notEqual(convert(output).status,0);
  assert.equal(readFileSync(output,'utf8'),first);
  assert.equal(readFileSync(input,'utf8'),source);
+});
+test('版1は中間ファイル不要。学習・中断・診断の入力を保持し原本を変更しない',()=>{
+ const legacy=copy(sample());
+ delete legacy.writtenBackup;
+ legacy.version=legacy.learningBackup.version=legacy.workspaceBackup.version=legacy.workspaceBackup.runs[0].version=1;
+ for(const a of legacy.attempts)delete a.questionSnapshot.examPartId;
+ const source=copy(legacy);
+ const file=convertStudyV3(legacy,q,questions);
+ assert.deepEqual(file,convertStudyV3(copy(convertBackup(source,q,{questions})),q,questions));
+ assert.deepEqual(legacy,source);
+ const restored=decodeState(file,q.id);
+ assert.equal(restored.attempts[0].questionSnapshot.examPartId,q.defaultExamPartId);
+ assert.equal(restored.attempts[1].scrollY,123);
+ assert.deepEqual(restored.workspaceBackup.runs[0],{...legacy.workspaceBackup.runs[0],version:2});
+ assert.throws(()=>convertStudyV3({...legacy,records:[]},q,questions));
+ assert.throws(()=>convertStudyV3({...legacy,attempts:[{...legacy.attempts[0],qualificationId:'fp2'}]},q,questions));
+});
+test('単語帳は専用の変換だけで扱い、不正な履歴や重複を出力しない',()=>{
+ const event={id:'event',cardId:'card',cardVersion:1,outcome:'again',at:'2026-01-01T00:00:00.000Z'};
+ const cards={version:1,format:'hitomon-card-record',qualificationId:q.id,events:[event]};
+ assert.deepEqual(convertBackup(cards,q),{...cards,version:2});
+ assert.throws(()=>convertStudyV3(cards,q,questions));
+ for(const bad of [{events:[event,event]},{events:[{...event,outcome:'unknown'}]},{qualificationId:'fp2'},{extra:true}]){
+  assert.throws(()=>convertBackup({...cards,...bad},q));
+ }
+});
+test('版2のAB-730の複数選択途中とFP実技の小数入力を資格別に変換できる',()=>{
+ for(const id of ['ab730','fp2']){
+  const dir='data/qualifications/'+id+'/';
+  const qualification=read(dir+'manifest.json');
+  const bank=qualification.packs.flatMap(pack=>read(dir+pack.url));
+  const state=makeState();
+  if(id==='ab730'){
+   const a=createAttempt(bank.find(question=>question.type==='multipleChoice'));
+   const first=a.questionSnapshot.choices[0].id;
+   toggleChoice(a,first,true);
+   assert.deepEqual(a.selectedChoiceIds,[first]);
+   state.attempts.push(a);
+  }else{
+   const run=createCaseRun(read('content/fp2/practical-cases.json').find(c=>c.id==='fp2-202605-jafp-q04'));
+   setCaseResponse(run,'item1--yield','0.435');
+   state.writtenBackup={format:'hitomon-case-backup',qualificationId:id,version:2,activeRunId:run.id,runs:[run]};
+  }
+  const input=copy(writeV2(state));
+  const file=convertStudyV3(input,qualification,bank);
+  assert.deepEqual(decodeState(file,id),copy(state));
+  assert.throws(()=>convertStudyV3(input,q,questions));
+ }
 });

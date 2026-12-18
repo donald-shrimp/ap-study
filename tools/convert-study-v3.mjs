@@ -3,6 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
+import {convertBackup} from './convert-study-backup.mjs';
 import {decodeState as readV2,encodeState as writeV2} from './study-backup-v2.mjs';
 import {encodeState,decodeState,serializeBackup} from '../src/storage/backup.js';
 import {createStateValidator} from '../src/storage/validate.js';
@@ -49,11 +50,16 @@ function validate(state,q,questions){
 }
 
 export function convertStudyV3(input,qualification,questions=[]){
+ // Keep the intermediate file in memory. Only this offline tool knows v1.
+ if(input?.version===1){
+  check(!('format' in input)&&!('records' in input)&&Array.isArray(input.attempts));
+  input=json(convertBackup(input,qualification,{questions}));
+ }
  const state=readV2(input);
  validate(state,qualification,questions);
  const output=json(encodeState(state,qualification.id));
  const restored=decodeState(output,qualification.id);
- // Compare the complete source file, including frozen lessons, timestamps,
+ // Compare the complete v2 file, including frozen lessons, timestamps,
  // optional sections and unanswered slots. Refuse any unaccounted-for loss.
  if(!isDeepStrictEqual(json(writeV2(restored)),input))throw Error('変換前後の記録が一致しません。原本を確認してください。');
  return output;
