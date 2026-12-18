@@ -14,7 +14,7 @@ function validOffset(value, fallback) {
  return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
-export function mountWrittenSplit(layout, position, storageKey, onPosition) {
+export function mountWrittenSplit(layout, position, {rootPath,qualificationId}, onPosition) {
  const [body, divider, answers] = layout.children;
  const panes = [body, answers];
  const workspace = layout.closest('.workspace');
@@ -24,8 +24,11 @@ export function mountWrittenSplit(layout, position, storageKey, onPosition) {
  const events = new AbortController();
  const {signal} = events;
  const ratios = {};
+ const prefix = `hitomon-v2:${rootPath}:written-split-ratios`;
+ const storageKey = prefix + ':' + qualificationId;
  try {
-  const saved = JSON.parse(localStorage.getItem(storageKey));
+  // Only AP used the original unscoped preference. All writes are scoped.
+  const saved = JSON.parse(localStorage.getItem(storageKey) ?? (qualificationId==='ap' ? localStorage.getItem(prefix) : null));
   for (const key of ['horizontal', 'vertical']) {
    if (Number.isFinite(saved?.[key]) && saved[key] >= 0 && saved[key] <= 1) ratios[key] = saved[key];
   }

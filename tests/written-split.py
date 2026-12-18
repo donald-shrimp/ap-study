@@ -337,6 +337,9 @@ def check_fp_split(browser, url):
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(url + 'fp2/?part=jafp-practical&entry=home')
         page.locator('.quick-start').wait_for()
+        # A preference from AP's original layout must never affect FP.
+        legacy_key = page.evaluate("() => 'hitomon-v2:' + new URL('.', document.baseURI).pathname + ':written-split-ratios'")
+        page.evaluate("key => localStorage.setItem(key, JSON.stringify({vertical:.51}))", legacy_key)
         open_written_case(page, 'fp2-202605-jafp-q06')
         split = page.locator('.written-split')
         body = page.locator('.written-body')
@@ -413,7 +416,11 @@ def check_fp_split(browser, url):
         page.locator('.quick-start').wait_for()
         open_written_case(page, 'ap-r07h-pm1')
         expect(divider).to_be_visible()
-        assert abs(layout_ratio(split) - .6) < .025
+        assert abs(layout_ratio(split) - .51) < .025
+        divider.press('ArrowUp')
+        prefs = page.evaluate("""key => ['', ':ap', ':fp2'].map(suffix =>
+            JSON.parse(localStorage.getItem(key + suffix)).vertical)""", legacy_key)
+        assert prefs[0] == .51 and prefs[1] < .51 and abs(prefs[2] - ratio) < .025, prefs
         assert not errors, errors
 
 

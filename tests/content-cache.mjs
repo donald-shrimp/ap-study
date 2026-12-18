@@ -77,3 +77,14 @@ test('図内参照情報より古いmanifestも初回に一度だけ更新する
  f.overrides.set(key,options=>options.cache==='reload'?fresh:new Response(JSON.stringify(old),{headers:{'X-Hitomon-Cache':'1'}}));
  const c=await loadCatalog('fp2',{requestedPartId:'jafp-practical'});assert.equal(c.manifest.cases.referenceTargetsVersion,1);assert.equal(f.calls.filter(c=>c.key===key).length,2);assert.equal(f.calls.filter(c=>c.key===key)[1].options.cache,'reload');
 });
+test('大問に専用の分野IDがある場合は資格を問わず分野一覧の欠けた旧版を更新する',async t=>{
+ const f=await fixture(t),key=url('data/qualifications/fp2/manifest.json');
+ const old=structuredClone(f.fpManifest);
+ old.cases.index[0].caseTopicId='special-topic';
+ const current=structuredClone(old);
+ current.cases.topics=[{id:'special-topic',name:'専用分野'}];
+ f.overrides.set(key,options=>JSON.stringify(options.cache==='reload'?current:old));
+ const c=await loadCatalog('fp2',{requestedPartId:'jafp-practical'});
+ assert.deepEqual(c.manifest.cases.topics,current.cases.topics);
+ assert.equal(f.calls.filter(c=>c.key===key).length,2);
+});

@@ -16,45 +16,7 @@ import {writtenReflectionHTML} from '../ui/written-reflection.js';
 import {mountWrittenSplit,writtenSplitPosition} from '../ui/written-split.js';
 import {esc,timeText} from '../utils.js';
 import {studyQueue,queueEntry,caseRecommendation,validCaseScope} from '../domain/study-queue.js';
-
-// Only omit known operational prompts. Keep the original question and its
-// polarity (e.g. 最も不適切) on the answer pane, including on small screens.
-const practicalInstructions=new Set([
- '公式問題の条件に従い、各回答欄を埋める。',
- '原本の計算指示と指定単位を守り、数値を回答する。',
- '原本にある指定単位・端数処理・数値表を参照して計算する。',
- '原本の4択から1つ選ぶ。',
- '原本から4択の正答番号を1つ選択する。',
- '各記述について適切か不適切かを判定する。',
- '各記述の正誤（○・×）を回答欄ごとに判定する。',
- '（ア）～（エ）の各行為が適切か、回答欄ごとに○または×を選ぶ。',
- '（ア）配当性向と（イ）ＰＢＲをそれぞれ数値で入力する。',
- '語群の番号を（ア）〜（ウ）それぞれの欄で選択する。',
- '計算結果の数字のみを％単位で入力する。'
-]);
-
-function writtenHeading(material,metadata){
- const {packLabel,number}=metadata;
- const session=[packLabel,number&&'問'+number].filter(Boolean).join(' · ');
- const generic=material.examPartId==='jafp-practical'&&packLabel&&number&&
-  /^\d{4}年(?:\d+月(?:\d+日)?)?(?:公表)? (?:FP2級・日本FP協会|2級)?実技[ ・]問\d+$/.test(material.title);
- return generic?{title:session,session:''}:{title:material.title,session};
-}
-
-function writtenPrompt(material,item){
- const {fields}=item;
- const prompt=material.id==='ap-r04a-pm6'&&item.id==='q1'
-  ?item.prompt.replace(/\r?\n\r?\n図で回答する箇所は，線・矢印の向きと多重度，属性の下線を言葉でも説明し，原本及び公式例と照合して自己評価してください。$/,'')
-  :item.prompt;
- const heading=material.items.length>1?item.label:'回答';
- if(material.examPartId!=='jafp-practical'||!material.body)return {heading,prompt};
- const field=fields.length===1?fields[0]:null;
- const unit=field?.numeric?.unit;
- if(!practicalInstructions.has(prompt)&&!(unit&&prompt===field.label+'を'+unit+'で答える。'))return {heading,prompt};
- // The number and unit are already next to the input. Retain what is being calculated.
- const target=unit&&!['回答',unit+'で回答'].includes(field.label)?field.label:'';
- return {heading:target||heading,prompt:''};
-}
+import {writtenHeading,writtenPrompt} from '../ui/written-prompt.js';
 
 export function createWrittenFeature({qualification,rootPath,content,getStore,onUpdate,onChanged,onNotice,getPlanViews,studyAllowed=()=>true,getTargetPart=()=>qualification.examParts.find(p=>p.unit==='cases')?.id,getOnline=()=>navigator.onLine,getSavedAssets=async()=>new Set()}){
  let workspace,rows=[],cases=[],currentId=null,view='home',busy=false,aiKey=null,generation=0;
@@ -65,8 +27,6 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
  let reflectionReturnRunId=null,reflection=emptyReflection(),explanation=null,reflectionLoading=false,reflectionFailed=false;
  let individualActionsKey=null;
  let splitController,splitPositions={};
- // AP predates qualification-scoped keys. Preserve both existing preferences.
- const splitKey=`hitomon-v2:${rootPath}:written-split-ratios`+(qualification.id==='ap'?'':':'+qualification.id);
  function detachLayout(){
   splitController?.capture();
   splitController?.destroy();
@@ -610,7 +570,7 @@ export function createWrittenFeature({qualification,rootPath,content,getStore,on
   const layout=document.querySelector('.written-split');
   if(layout){
    window.scrollTo(0,0);
-   splitController=mountWrittenSplit(layout,splitPosition(run),splitKey,checkpoint);
+   splitController=mountWrittenSplit(layout,splitPosition(run),{rootPath,qualificationId:qualification.id},checkpoint);
   }
  }
  function backupContexts(){const all={};if(activeIdentity)for(const p of qualification.examParts.filter(p=>p.unit==='cases')){try{Object.assign(all,JSON.parse(localStorage.getItem(checkpointKey(activeIdentity,p.id)))?.contexts||{});}catch{}}Object.assign(all,contexts);return Object.fromEntries(Object.entries(all).filter(([id,s])=>allRuns().some(r=>r.id===id&&r.examPartId===s?.examPartId)&&validCaseScope(s,qualification,catalog())));}
