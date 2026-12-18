@@ -1,7 +1,7 @@
 import {studyBackButton} from '../ui/study-controls.js';
 import {setSyncStatus} from '../ui/sync-status.js';
 import {esc,now} from '../utils.js';
-import {validateDeck,cardProgress,nextCard,validateCardEvents} from '../domain/flashcards.js';
+import {validateDeck,cardProgress,nextCard,validateCardBackup} from '../domain/flashcards.js';
 import {checkpointAvailable} from '../domain/personal.js';
 import {createCardStore} from '../storage/cards.js';
 const sentenceSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'sentence'}):null;
@@ -46,7 +46,7 @@ export function createCardFeature({qualification,content,getStore,getNavigation,
   }catch(error){onNotice(error.message+' 単語帳の保存を確認して、もう一度操作してください。');}finally{busy=false;}return true;
  }
  async function change(el){if(el.name!=='card-topic')return false;if(busy)return true;busy=true;const token=generation,target=store;try{if(el.value&&!qualification.topics.some(t=>t.id===el.value))return true;const next=nextCard(deck.cards,events,{seen:[],topicId:el.value||null});await target.write(next);if(token===generation){checkpoint=next;onNotice('');onUpdate();await share(next,token);}}catch(error){onNotice(error.message);}finally{busy=false;}return true;}
- async function importFile(file){if(!file)return;const token=generation,target=store;if(file.size>8*1024*1024)throw new Error('単語帳の記録は8MB以下にしてください。');const data=JSON.parse(await file.text());if(data.format!=='hitomon-card-record'||data.version!==2||data.qualificationId!==qualification.id||Object.keys(data).some(k=>!['format','version','qualificationId','events'].includes(k)))throw new Error('この資格の単語帳の記録ではありません。');validateCardEvents(data.events);if(token!==generation)return;await target.importEvents(data.events);changed(token);const saved=await target.read();if(token!==generation)return;events=saved.events;onUpdate();onNotice('単語帳の記録を取り込みました。');}
+ async function importFile(file){if(!file)return;const token=generation,target=store;if(file.size>8*1024*1024)throw new Error('単語帳の記録は8MB以下にしてください。');const data=validateCardBackup(JSON.parse(await file.text()),qualification.id);if(token!==generation)return;await target.importEvents(data.events);changed(token);const saved=await target.read();if(token!==generation)return;events=saved.events;onUpdate();onNotice('単語帳の記録を取り込みました。');}
  function changed(token){if(token!==generation)return;onStatus(owner.startsWith('guest:')?'guest':navigator.onLine?'pending':'offline');onChanged();}
  function onStatus(status,error){syncStatus=status;setSyncStatus('cards',status,error);}
  async function onRows(){const token=generation,target=store;if(!target)return;let saved;try{saved=await target.read();}catch(error){if(token===generation&&target===store){onStatus('error');console.warn('Card records unavailable',error.message);}return;}if(token!==generation||target!==store)return;events=saved.events;const el=document.getElementById('card-progress');if(el&&deck)el.textContent=progressLabel();}

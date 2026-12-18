@@ -14,12 +14,12 @@ def rate(page,outcome):
  if page.locator('[data-action=card-flip]').count():page.locator('[data-action=card-flip]').click()
  count=len(cards(page)['events']);page.locator(f'[data-action=card-rate][data-outcome={outcome}]').click();wait_for_async(page,'async()=>(await ('+READ_CARDS+')()).events.length>'+str(count));page.locator('[data-action=card-flip]').wait_for()
 def reset(page):
- open_data_management(page,'cards');
- if not page.locator('.card-data').evaluate('(el)=>el.open'):page.locator('.card-data > summary').click()
+ open_data_management(page)
+ if not page.locator('#delete-records').evaluate('(el)=>el.open'):page.locator('#delete-records > summary').click()
  page.once('dialog',lambda d:d.accept());page.locator('[data-action=card-clear]').click();page.wait_for_function('document.querySelector("#card-progress").textContent.includes("確認済み 0")');close_settings(page)
 def import_backup(page,events):
  open_data_management(page,'cards')
- page.locator('#import-cards').set_input_files({'name':'cards.json','mimeType':'application/json','buffer':json.dumps({'format':'hitomon-card-record','version':1,'qualificationId':'ap','events':events}).encode()})
+ page.locator('#import-cards').set_input_files({'name':'cards.json','mimeType':'application/json','buffer':json.dumps({'format':'hitomon-card-record','version':2,'qualificationId':'ap','events':events}).encode()})
  wait_for_async(page,'async()=>(await ('+READ_CARDS+')()).events.length==='+str(len(events)));close_settings(page)
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox']);contexts=[b.new_context(viewport={'width':390,'height':844}) for _ in range(3)];a,c,f=[ctx.new_page() for ctx in contexts];errors=[]

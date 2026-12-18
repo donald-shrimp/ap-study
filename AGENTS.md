@@ -21,4 +21,4 @@ AP科目Aの既存800問のヒント・解説改訂は [`docs/ap-a-content-upgra
 
 # 画面・導線を変更するとき
 
-先に [`docs/design-system.md`](docs/design-system.md) を読む。ユーザーが調整してきた科目Aの現行画面を基準に、配色・ボタンの役割・余白・文字倍率・情報の順序を共通化する。開始・中断・AIの操作は `src/ui/study-controls.js` を使う。別形式の問題に似た部品を作り直さず、旧モックの説明や削除済みの補足を復活させない。科目Aと対象画面を320／390px・PCで比較し、入力・再開・解説の開示条件を保持したことを確認する。
+先に [`docs/design-system.md`](docs/design-system.md) を読む。ユーザーが調整してきた科目Aの現行画面を基準に、配色・ボタンの役割・余白・文字倍率・情報の順序を共通化する。[共通部品の使い分け](docs/design-system.md#共通部品の使い分け)に従い、選択肢は `src/ui/choice-group.js`、開始・中断・AI・回答操作は `src/ui/study-controls.js`、問題と結果の枠は `src/ui/study-panels.js` を使う。別形式の問題に似た部品を作り直さず、旧モックの説明や削除済みの補足を復活させない。科目Aと対象画面を320／390px・PCで比較し、入力・再開・解説の開示条件を保持したことを確認する。

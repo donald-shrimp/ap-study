@@ -16,11 +16,13 @@ with sync_playwright() as p:
       const assert=(test,message)=>{if(!test)throw new Error(message);};
       const options={qualificationId:'ap',rootPath:'/storage-contract/'};
       const first=createLocalStore(options),identity=await first.identity();
-      const state=makeState(),a=createAttempt(q);a.entryMode='paperless';state.attempts=[a];state.currentId=a.id;state.view='study';state.session.attemptIds=[a.id];
+      const state=makeState(),a=createAttempt(q);a.entryMode='paperless';a.readingNote='端末のメモ';a.scrollY=42;a.deferred=false;state.attempts=[a];state.currentId=a.id;state.view='study';state.session.attemptIds=[a.id];
       await first.write(state);let pending=await first.pending();assert(pending.length===1&&pending[0].owner===identity.owner&&identity.owner.startsWith('guest:'),'guest queue scope');
-      assert(!('scrollY' in pending[0].payload),'scroll must not sync');
-      assert(!('readingNote' in pending[0].payload),'textbook notes must stay local');
-      assert(!('entryMode' in pending[0].payload),'entrance preference must stay local');
+      const progress=pending[0].payload.progress;
+      assert(progress.scrollY===0&&progress.readingNote==='','device-only progress escaped');
+      assert(!('entryMode' in progress)&&!('deferred' in progress),'learning settings duplicated in answer');
+      const saved=JSON.parse(await first.snapshot()).attempts[0];
+      assert(saved.scrollY===42&&saved.readingNote===a.readingNote,'local fields lost');
       assert(JSON.parse(await first.snapshot()).attempts[0].entryMode==='paperless','entrance preference not preserved locally');
       const initialOp=pending[0].operationId;state.attempts[0].scrollY=100;await first.write(state);assert((await first.pending())[0].operationId===initialOp,'scroll-only queued a new cloud operation');
       const staleRevision=pending[0].revision;openHint(a);await first.write(state);await first.acknowledge(a.id,staleRevision);assert((await first.pending()).length===1,'late acknowledgement discarded a newer save');
@@ -29,7 +31,7 @@ with sync_playwright() as p:
       // Two tabs begin from the same checkpoint and answer independently.
       const second=createLocalStore(options),s1=JSON.parse(await reopened.read()),s2=JSON.parse(await second.read());
       selectAnswer(s1.attempts[0],q.answer);finalizeAttempt(s1.attempts[0],gradeAttempt(s1.attempts[0]));await reopened.write(s1);
-      selectAnswer(s2.attempts[0],(q.answer+1)%4);finalizeAttempt(s2.attempts[0],gradeAttempt(s2.attempts[0]));const fork=await second.write(s2);
+      selectAnswer(s2.attempts[0],(q.answer+1)%4);finalizeAttempt(s2.attempts[0],gradeAttempt(s2.attempts[0]));const fork=await second.write(s2,{changedAttempts:s2.attempts});
       const records=JSON.parse(await second.snapshot()).attempts;assert(records.length===2&&records.some(a=>a.status==='assisted')&&records.some(a=>a.status==='incorrect'),'concurrent answers lost');
       assert(fork.remap[a.id]&&records.find(x=>x.id===fork.remap[a.id]).continuationOf===a.id,'continuation lineage');
       // Accounts and qualifications share infrastructure, never namespaces.
@@ -41,13 +43,31 @@ with sync_playwright() as p:
       const atomic=createLocalStore({...options,qualificationId:'atomic'}),fresh=makeState();fresh.attempts=[createAttempt({...q,qualificationId:"atomic"})];
       const put=IDBObjectStore.prototype.put;let injected=false;
       IDBObjectStore.prototype.put=function(...args){if(this.name==='outbox'&&!injected){injected=true;throw new DOMException('injected full','QuotaExceededError');}return put.apply(this,args);};
-      let failed=false;try{await atomic.write(fresh);}catch{failed=true;}finally{IDBObjectStore.prototype.put=put;}
+      let failed=false;try{await atomic.write(fresh,{changedAttempts:fresh.attempts});}catch{failed=true;}finally{IDBObjectStore.prototype.put=put;}
       assert(failed&&await atomic.snapshot()===null&&(await atomic.pending().catch(()=>[])).length===0,'partial transaction escaped');
-      await atomic.write(fresh);assert(JSON.parse(await atomic.snapshot()).attempts.length===1&&(await atomic.pending()).length===1,'atomic retry lost');
+      await atomic.write(fresh,{changedAttempts:[]});assert(JSON.parse(await atomic.snapshot()).attempts.length===1&&(await atomic.pending()).length===1,'atomic retry lost');
       // Reset/import increments a generation so an older open tab cannot
       // resurrect records removed deliberately in another tab.
-      await second.read();await reopened.write(makeState(),{replace:true});let refused=false;try{await second.write(s2);}catch{refused=true;}
+      await second.read();await reopened.write(makeState(),{replace:true});let refused=false;try{await second.write(s2,{changedAttempts:s2.attempts});}catch{refused=true;}
       assert(refused&&JSON.parse(await reopened.snapshot()).attempts.length===0,'stale tab resurrected cleared history');
+      // The hot path must not copy or read unrelated material, even on a queued edit.
+      const delta=createLocalStore({...options,rootPath:'/delta/'});
+      const live=makeState(),old=createAttempt(q),edit=createAttempt(q);
+      live.attempts=[old,edit];live.currentId=edit.id;live.session.attemptIds=[old.id,edit.id];
+      await delta.write(live);
+      const getAll=IDBIndex.prototype.getAll,get=IDBObjectStore.prototype.get,reads=[];
+      IDBIndex.prototype.getAll=function(...args){if(this.objectStore.name==='attempts')throw Error('full scan');return getAll.apply(this,args);};
+      IDBObjectStore.prototype.get=function(key){if(this.name==='attempts')reads.push(key[2]);return get.call(this,key);};
+      Object.defineProperty(old,'questionSnapshot',{enumerable:true,get(){throw Error('unrelated clone');}});
+      try{
+        selectAnswer(edit,1);const one=delta.write(live,{changedAttempts:[edit]});
+        selectAnswer(edit,2);const two=delta.write(live,{changedAttempts:[edit]});
+        assert((await one).attempts[0].selected===1&&(await two).attempts[0].selected===2,'queued snapshot mutated');
+        assert(reads.length===2&&reads.every(id=>id===edit.id),'unexpected record read');
+      }finally{IDBIndex.prototype.getAll=getAll;IDBObjectStore.prototype.get=get;}
+      const after=JSON.parse(await delta.snapshot());
+      assert(after.attempts.length===2&&after.attempts.find(a=>a.id===edit.id).selected===2,'other history lost');
+      await delta.close();
       const item=(await atomic.pending())[0];await atomic.acknowledge(item.id,item.revision);await atomic.acknowledge(item.id,item.revision);assert((await atomic.pending()).length===0,'duplicate acknowledgement');
       for(const store of [reopened,second,otherExam,accountA,accountB,atomic])await store.close();
       return 'atomic attempt/outbox + retry / scroll excluded / durable resume / late and duplicate ACK / concurrent answers / qualification and UID isolation / reset generation';
@@ -74,5 +94,5 @@ with sync_playwright() as p:
     assert restored.evaluate('localStorage.getItem("ap-study-mock.v1")')==backup
     restored.reload();restored.locator('.quick-start').wait_for();assert not (stored_state(restored) or {'attempts':[]})['attempts']
     assert restored.evaluate('localStorage.getItem("ap-study-mock.v1")')==backup
-    print('PASS v2-only runtime / old localStorage ignored and preserved byte-for-byte / no repeated import',flush=True)
+    print('PASS v3 local store / old localStorage ignored and preserved byte-for-byte / no repeated import',flush=True)
     legacy.close();context.close();browser.close()

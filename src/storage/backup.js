@@ -1,0 +1,80 @@
+import {packRun,unpackRun} from '../domain/assessment-record.js';
+import {splitQuestion,joinQuestion,materialKey,restoreQuestion} from '../domain/question-record.js';
+import {makeState} from '../domain/study.js';
+
+export const MAX_BACKUP_BYTES=64*1024*1024;
+const sizeOf=text=>new TextEncoder().encode(text).length;
+export function serializeBackup(file){
+ const text=JSON.stringify(file);
+ if(sizeOf(text)>MAX_BACKUP_BYTES)throw Error('バックアップが読み込み上限の64MBを超えています。');
+ return text;
+}
+
+// Charge each reference, including repeats, before expanding any large snapshot.
+function materialBudget(){
+ let remaining=128*1024*1024;
+ const sizes=new Map();
+ return (index,snapshot)=>{
+  if(!sizes.has(index))sizes.set(index,sizeOf(JSON.stringify(snapshot)));
+  remaining-=sizes.get(index);
+  if(remaining<0)throw Error('復元する教材の合計が128MBを超えています。現在の記録は変更していません。');
+ };
+}
+const only=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(k=>keys.includes(k));
+function check(condition){
+ if(!condition)throw Error('バックアップを確認できません。現在の記録は変更していません。');
+}
+
+export function encodeState(state,qualificationId){
+ const materials=[],indices=new Map(),positions=[],charge=materialBudget();
+ function pack(a){
+  const {snapshot,record,position}=splitQuestion(a);
+  check(record.qualificationId===qualificationId);
+  const key=materialKey(snapshot);
+  if(!indices.has(key))indices.set(key,materials.push(snapshot)-1);
+  const materialIndex=indices.get(key);
+  charge(materialIndex,snapshot);
+  if(position.scrollY||position.readingNote)positions.push({attemptId:a.id,...position});
+  return {...record,materialIndex};
+ }
+ const {attempts,currentId,currentRunId,currentMockSetId,view,session,settings,readingNotes,overrides,workspaceBackup,learningBackup,writtenBackup}=state;
+ const records=attempts.map(pack);
+ const workspace=workspaceBackup&&{...workspaceBackup,version:3,runs:workspaceBackup.runs.map(run=>packRun(run,pack))};
+ return {format:'hitomon-study-state',version:3,qualificationId,materials,records,session,
+  checkpoint:{currentId,currentRunId,currentMockSetId,view,positions},settings,readingNotes,overrides,
+  workspaceBackup:workspace,learningBackup,writtenBackup};
+}
+
+export function decodeState(file,qualificationId){
+ if(file?.format!=='hitomon-study-state'||file.version!==3)throw Error('記録v3のバックアップを選んでください。旧ファイルは一度変換してください。現在の記録は変更していません。');
+ const {materials,records,checkpoint,session,settings,readingNotes,overrides,workspaceBackup,learningBackup,writtenBackup}=file;
+ check(qualificationId&&file.qualificationId===qualificationId&&Array.isArray(materials)&&Array.isArray(records)&&records.length<=20000);
+ check(Array.isArray(checkpoint?.positions)&&only(checkpoint,['positions','currentId','currentRunId','currentMockSetId','view']));
+ const positions=new Map(),ids=new Set(),used=new Set(),charge=materialBudget();
+ for(const p of checkpoint.positions){
+  check(only(p,['attemptId','scrollY','readingNote'])&&!positions.has(p.attemptId));
+  positions.set(p.attemptId,p);
+ }
+ function unpack(record){
+  const {materialIndex,...facts}=record;
+  check(Number.isInteger(materialIndex)&&materialIndex>=0&&materialIndex<materials.length);
+  check(!ids.has(facts.id)&&facts.qualificationId===qualificationId);
+  ids.add(facts.id);
+  const snapshot=materials[materialIndex];
+  charge(materialIndex,snapshot);
+  used.add(materialIndex);
+  const {scrollY,readingNote}=positions.get(facts.id)||{scrollY:0,readingNote:''};
+  positions.delete(facts.id);
+  return restoreQuestion(joinQuestion(facts,snapshot,{scrollY,readingNote}));
+ }
+ const attempts=records.map(unpack);
+ let workspace;
+ if(workspaceBackup!==undefined){
+  check(workspaceBackup?.version===3&&workspaceBackup.qualificationId===qualificationId&&Array.isArray(workspaceBackup.runs)&&workspaceBackup.runs.length<=1000);
+  workspace={...workspaceBackup,version:2,runs:workspaceBackup.runs.map(run=>unpackRun(run,unpack))};
+ }
+ check(!positions.size&&used.size===materials.length);
+ const {positions:ignored,...cursor}=checkpoint;
+ return {...cursor,version:makeState().version,session,settings,readingNotes,overrides,attempts,
+  ...(workspace&&{workspaceBackup:workspace}),...(learningBackup!==undefined&&{learningBackup}),...(writtenBackup!==undefined&&{writtenBackup})};
+}

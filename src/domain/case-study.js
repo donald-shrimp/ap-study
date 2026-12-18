@@ -1,3 +1,4 @@
+import {sessionProgress} from './learning-session.js';
 import {formatAnswerSet} from './case-answer-set.js';
 import {canSubmitCaseField,evaluateCaseField,validCaseField,validCaseFieldResponse} from './case-field.js';
 import {caseFeedback} from './case-feedback.js';
@@ -15,9 +16,30 @@ export function createCaseRun(c,{mode='learning',at=stamp(),id='case--'+crypto.r
  if(!['learning','exam'].includes(mode)||c.status!=='reviewed')throw Error('確認済みの大問を指定してください。');
  return {format:'hitomon-learning-record',version:2,kind:'case',id,qualificationId:c.qualificationId,examPartId:c.examPartId,caseId:c.id,caseVersion:c.version,material:copy(c),mode,responses:{},evaluations:{},assistance:{firstAnswerViewedAt:null,viewedFields:[]},progress:{status:'in_progress',currentItemId:c.items[0].id,bodyScroll:0,questionScroll:0,pane:'questions',submittedFieldKeys:[]},startedAt:at,updatedAt:at,completedAt:null};
 }
+export function caseProgress(run) {
+ const items=run.material.items.map(item=>({
+  id:item.id,
+  fields:item.fields.map(field=>{
+   const key=fieldKey(item,field);
+   return {
+    key, submitted:!!run.responses[key]?.submittedAt,
+    evaluated:!!run.evaluations[key], viewed:run.assistance.viewedFields.includes(key)
+   };
+  })
+ }));
+ const exam=run.mode==='exam',partial=run.progress.status==='partially_completed';
+ const progress=sessionProgress(items,{timing:exam?'after-all':'immediate',finished:partial});
+ return {
+  ...progress,
+  reviewImmediately:!exam||partial,
+  canEndEarly:exam&&!partial&&progress.submitted>0&&!progress.allSubmitted,
+  waitingReview:exam&&progress.allSubmitted&&!run.assistance.firstAnswerViewedAt
+ };
+}
+
 export function updateCaseStatus(run,at=stamp()){
- const fields=caseFields(run.material),submitted=fields.filter(x=>run.responses[x.key]?.submittedAt),evaluated=submitted.filter(x=>run.evaluations[x.key]);
- run.progress.status=submitted.length===fields.length?(evaluated.length===fields.length?'completed':'awaiting_evaluation'):run.progress.status==='partially_completed'?'partially_completed':'in_progress';
+ const {allSubmitted,evaluated}=caseProgress(run);
+ run.progress.status=allSubmitted?(evaluated?'completed':'awaiting_evaluation'):run.progress.status==='partially_completed'?'partially_completed':'in_progress';
  run.completedAt=run.progress.status==='completed'?run.completedAt||at:null;run.updatedAt=at;return run;
 }
 export function setCaseResponse(run,key,value,at=stamp()){
@@ -26,16 +48,22 @@ export function setCaseResponse(run,key,value,at=stamp()){
  run.responses[key]={value,submittedAt:null,answerViewedBefore:false};run.updatedAt=at;
 }
 export function submitCaseField(run,key,at=stamp(),{skip=false}={}){
- if(skip){if(run.responses[key]?.submittedAt)throw Error('確定した回答は変更できません。');run.responses[key]={value:'',submittedAt:null,answerViewedBefore:false,skipped:true};}
- const slot=caseFields(run.material).find(x=>x.key===key),response=run.responses[key];if(!slot||!response||!response.skipped&&!canSubmitCaseField(slot.field,response.value)||response.submittedAt)throw Error('回答を入力してください。');
- response.submittedAt=at;run.progress.submittedFieldKeys.push(key);response.answerViewedBefore=!!run.assistance.firstAnswerViewedAt;
+ const slot=caseFields(run.material).find(x=>x.key===key);
+ if(!slot)throw Error('回答欄が見つかりません。');
+ if(run.responses[key]?.submittedAt)throw Error('確定した回答は変更できません。');
+ const response=skip?{value:'',answerViewedBefore:false,skipped:true}:run.responses[key];
+ if(!skip&&(!response||!canSubmitCaseField(slot.field,response.value)))throw Error('回答を入力してください。');
  const outcome=evaluateCaseField(slot.field,response);
+ run.responses[key]=response;
+ response.submittedAt=at;run.progress.submittedFieldKeys.push(key);response.answerViewedBefore=!!run.assistance.firstAnswerViewedAt;
  if(outcome)run.evaluations[key]={source:'automatic',outcome,at,assisted:response.answerViewedBefore};
  updateCaseStatus(run,at);return response;
 }
-export function mayViewAnswer(run,key){return !!run.responses[key]?.submittedAt&&(run.mode==='learning'||caseFields(run.material).every(x=>run.responses[x.key]?.submittedAt)||run.progress.status==='partially_completed');}
+export function mayViewAnswer(run,key){
+ return caseProgress(run).states.get(key)?.canReveal??false;
+}
 export function mayViewCaseExplanation(run){
- return run?.progress.status==='completed'&&caseFields(run.material).every(({key})=>run.assistance.viewedFields.includes(key));
+ return run?.progress.status==='completed'&&caseProgress(run).reviewed;
 }
 export function viewCaseAnswer(run,key,at=stamp()){
  if(!mayViewAnswer(run,key))throw Error('先に回答を確定してください。');
@@ -50,10 +78,51 @@ export function checkCaseItem(run,itemId,at=stamp(),{reveal=true}={}){
  if(reveal)for(const {key} of slots)if(mayViewAnswer(run,key))viewCaseAnswer(run,key,at);
 }
 export function rateCaseField(run,key,outcome,at=stamp()){
- if(!Object.hasOwn(SELF_OUTCOMES,outcome)||!mayViewAnswer(run,key)||!run.assistance.viewedFields.includes(key)||run.evaluations[key])throw Error('解答例を確認してから自己評価してください。');
+ if(!Object.hasOwn(SELF_OUTCOMES,outcome)||!caseProgress(run).states.get(key)?.needsEvaluation)throw Error('解答例を確認してから自己評価してください。');
  run.evaluations[key]={source:'self',outcome,at,assisted:run.responses[key].answerViewedBefore};updateCaseStatus(run,at);
 }
-export function caseResponse(run,key){const r=run.responses[key];return r?{...r,evaluation:run.evaluations[key]||null}:null;}
+export function caseResponse(run,key,progress=caseProgress(run)){
+ const response=run.responses[key];
+ if(!response)return null;
+ const shown=progress.states.get(key)?.shown;
+ return {...response,evaluation:shown?run.evaluations[key]||null:null};
+}
+
+// The feature handles focus and persistence. Commands only change the session.
+export function answerCaseField(run,key,{skip=false,at=stamp()}={}){
+ const {reviewImmediately}=caseProgress(run);
+ submitCaseField(run,key,at,{skip});
+ if(reviewImmediately)viewCaseAnswer(run,key,at);
+}
+
+export function moveToCaseItem(run,itemId,at=stamp()){
+ if(!run.material.items.some(item=>item.id===itemId))throw Error('小問が見つかりません。');
+ run.progress.currentItemId=itemId;
+ run.progress.pane='questions';
+ run.progress.questionScroll=0;
+ run.updatedAt=at;
+ if(run.mode==='exam'&&run.assistance.firstAnswerViewedAt)revealSubmittedItem(run,itemId,at);
+}
+
+function revealSubmittedItem(run,itemId,at){
+ const {states}=caseProgress(run);
+ for(const {item,key} of caseFields(run.material)){
+  if(item.id===itemId&&states.get(key).canReveal)viewCaseAnswer(run,key,at);
+ }
+}
+
+export function startCaseReview(run,{partial=false,at=stamp()}={}){
+ const progress=caseProgress(run);
+ if(!progress.waitingReview&&!(partial&&progress.canEndEarly))return false;
+ if(!progress.allSubmitted){
+  run.progress.status='partially_completed';
+  updateCaseStatus(run,at);
+ }
+ moveToCaseItem(run,progress.firstUnseenId,at);
+ revealSubmittedItem(run,progress.firstUnseenId,at);
+ return true;
+}
+
 export function caseResult(run){
  const slots=caseFields(run.material),values=Object.values(run.evaluations),automatic=values.filter(e=>e.source==='automatic'),self=values.filter(e=>e.source==='self');
  return {total:slots.length,submitted:slots.filter(x=>run.responses[x.key]?.submittedAt).length,evaluated:automatic.length+self.length,automatic:{count:automatic.length,correct:automatic.filter(e=>e.outcome==='correct').length},self:Object.fromEntries(Object.keys(SELF_OUTCOMES).map(k=>[k,self.filter(e=>e.outcome===k).length]))};
@@ -86,7 +155,8 @@ export function validateCaseRun(run,qualification){
  const date=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT.*Z$/.test(v)&&Number.isFinite(Date.parse(v));if(!date(run.startedAt)||!date(run.updatedAt)||Date.parse(run.updatedAt)<Date.parse(run.startedAt)||run.completedAt!==null&&!date(run.completedAt)||run.assistance.firstAnswerViewedAt!==null&&!date(run.assistance.firstAnswerViewedAt))fail();
  for(const [key,r] of Object.entries(run.responses)){const f=known.get(key);if(!f||Object.keys(r).some(k=>!['value','submittedAt','answerViewedBefore','skipped'].includes(k))||typeof r.answerViewedBefore!=='boolean'||typeof r.value!=='string'||r.skipped!==undefined&&r.skipped!==true||r.skipped&&(!r.submittedAt||r.value!=='')||(!r.skipped&&!validCaseFieldResponse(f,r.value))||r.submittedAt!==null&&(!date(r.submittedAt)||!r.skipped&&!canSubmitCaseField(f,r.value)))fail();}
  for(const [key,e] of Object.entries(run.evaluations)){const f=known.get(key),r=run.responses[key];if(!f||!r?.submittedAt)fail();if(Object.keys(e).some(k=>!['source','outcome','at','assisted'].includes(k))||!date(e.at)||typeof e.assisted!=='boolean'||e.assisted!==r.answerViewedBefore||!(e.source==='self'&&Object.hasOwn(SELF_OUTCOMES,e.outcome)&&run.assistance.viewedFields.includes(key)||e.source==='automatic'&&['correct','incorrect'].includes(e.outcome)))fail();if(e.source==='automatic'){if(evaluateCaseField(f,r)!==e.outcome)fail();}}
- if(run.assistance.viewedFields.some(k=>!run.responses[k]?.submittedAt)||Boolean(run.assistance.firstAnswerViewedAt)!==Boolean(run.assistance.viewedFields.length))fail();
+ const progress=caseProgress(run);
+ if(run.assistance.viewedFields.some(k=>!progress.states.get(k)?.canReveal)||Boolean(run.assistance.firstAnswerViewedAt)!==Boolean(run.assistance.viewedFields.length))fail();
  const result=caseResult(run);if((run.progress.status==='completed')!==(result.evaluated===slots.length)||Boolean(run.completedAt)!==(run.progress.status==='completed')||run.progress.status==='awaiting_evaluation'&&(result.submitted!==slots.length||result.evaluated===slots.length))fail();return run;
 }
 export function buildWrittenAIPrompt({question:c,attempt,detail='',baseURL}){

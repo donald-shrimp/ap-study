@@ -20,6 +20,49 @@ def screenshot(pg,name):
   pg.set_viewport_size({'width':width,'height':1000});assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(name,width)
   if width in [390,1440]:pg.screenshot(path=str(ART/(name+'-'+str(width)+'.png')),full_page=False)
  pg.set_viewport_size({'width':390,'height':844})
+def check_choice_parity(browser):
+ # Use fixed single-choice items, independent of the recommendation order.
+ targets=[
+  ('ap','objective','r07h-q1'),
+  ('ab730','objective','ab730-q1-2'),
+  ('fp2','objective','fp2-202605-objective-q01'),
+  ('ap','written','ap-r07h-pm7'),
+  ('fp2','jafp-practical','fp2-202605-jafp-q02'),
+ ]
+ reference={}
+ for qualification,part,question in targets:
+  page=browser.new_page(viewport={'width':390,'height':844})
+  try:
+   page.goto(f'{BASE}{qualification}/?part={part}&entry=home')
+   page.locator('.quick-start').wait_for()
+   if part=='objective':
+    nav(page,'materials')
+    page.locator(f'[data-action=start][data-id="{question}"]').click()
+   else:
+    open_written_case(page,question)
+   expect(page.get_by_role('radio')).to_have_count(4)
+   submit=page.locator('.answer-actions .primary')
+   expect(submit).to_be_disabled()
+   for width in (320,390,1440):
+    page.set_viewport_size({'width':width,'height':900})
+    measured=page.evaluate("""() => {
+     const css = selector => getComputedStyle(document.querySelector(selector))
+     return {rowGap:css('.choices').rowGap, columnGap:css('.choice').columnGap,
+             font:css('.choice-text').fontSize, padding:css('.choice').padding,
+             actionsMargin:css('.answer-actions').marginTop,
+             primaryColor:css('.answer-actions .primary').backgroundColor}
+    }""")
+    assert measured==reference.setdefault(width,measured),(question,width,measured,reference[width])
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(question,width)
+   for index in (0,1):
+    page.locator('.choice').nth(index).click()
+    expect(page.locator('.choice.selected')).to_have_count(1)
+    expect(page.get_by_role('radio').nth(index)).to_be_checked()
+    expect(submit).to_be_enabled()
+    expect(page.locator('.correct-choice,.wrong-choice,.result')).to_have_count(0)
+  finally:
+   page.close()
+
 try:
  with sync_playwright() as p:
   opts={'executable_path':shutil.which('chromium'),'args':['--no-sandbox']}
@@ -282,7 +325,9 @@ try:
   expect(draft).to_have_value('確認用の入力')
   expect(pg.locator('.case-prompt')).not_to_contain_text('自己評価してください。')
   expect(pg.locator('.written-answer')).to_have_count(0)
-  assert not errors,errors;b.close()
+  assert not errors,errors
+  check_choice_parity(b)
+  b.close()
 finally:server.shutdown()
 (ART/'results.json').write_text(json.dumps({'aHomeMainAndSecondaryStylesMatched':True,'aBackAndSubmitStylesMatched':True,'bodyAndChoiceTypographyMatched':True,'keyboardSelection':True,'wrongAndCorrectFeedback':True,'examNoDisclosure':True,'typedAnswerReload':True,'widths':[320,390,1440],'studyTextSettings':[50,140],'pageErrors':errors},ensure_ascii=False,indent=2)+'\n')
-print('PASS AP-A design parity / controls / exam disclosure / keyboard / input resume / responsive / appearance and offline font / written answer grids');print('Artifacts:',ART)
+print('PASS five-target choice parity / AP-A design parity / controls / exam disclosure / keyboard / input resume / responsive / appearance and offline font / written answer grids');print('Artifacts:',ART)

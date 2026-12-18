@@ -4,22 +4,44 @@ import {now} from '../utils.js';
 import {dateInZone,addDays} from './planning.js';
 const intervals=[3,7,21,45,90,180],spread=[1,2,4,9,18,30];
 export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
- const latestIndex=new Map(),successIndex=new Map(),streakIndex=new Map(),prior=new Map(),previous=new Map();
- for(const a of attempts.filter(a=>complete(a)&&!a.diagnosticRunId&&canUseQuestion(a.questionSnapshot,'practice')).slice().sort((a,b)=>new Date(a.completedAt)-new Date(b.completedAt)||a.id.localeCompare(b.id))) {
-  prior.set(a.id,previous.get(a.questionId));previous.set(a.questionId,a);latestIndex.set(a.questionId,a);
-  const day=dateInZone(a.completedAt,timeZone),stable=a.status==='correct'&&!a.confidence;
-  const streak=streakIndex.get(a.questionId)||{days:0,lastDay:null,blockedDay:null};
-  if(!stable){streak.days=0;streak.blockedDay=day;}
-  else if(streak.lastDay!==day&&streak.blockedDay!==day)streak.days++;
-  streak.lastDay=day;streakIndex.set(a.questionId,streak);
-  if(a.status==='correct'&&!a.confidence){if(!successIndex.has(a.questionId))successIndex.set(a.questionId,new Set());successIndex.get(a.questionId).add(day);}
+ const groups=new Map(),questionById=new Map(),stats=new Map(),prior=new Map();
+ // An older answer can arrive after a newer one. Replay just the affected
+ // questions in the same order as on a fresh load, including same-day lapses.
+ function update(changes){
+  const dirty=new Set();
+  for(const a of changes){
+   const before=questionById.get(a.id);
+   if(before!==undefined){
+    groups.get(before).delete(a.id);prior.delete(a.id);questionById.delete(a.id);dirty.add(before);
+   }
+   if(!complete(a)||a.diagnosticRunId||!canUseQuestion(a.questionSnapshot,'practice'))continue;
+   if(!groups.has(a.questionId))groups.set(a.questionId,new Map());
+   groups.get(a.questionId).set(a.id,a);questionById.set(a.id,a.questionId);dirty.add(a.questionId);
+  }
+  for(const id of dirty){
+   const group=groups.get(id);
+   if(!group.size){groups.delete(id);stats.delete(id);continue;}
+   const successes=new Set();let previous,lastDay,blockedDay,days=0;
+   for(const a of [...group.values()].sort((a,b)=>Date.parse(a.completedAt)-Date.parse(b.completedAt)||a.id.localeCompare(b.id))){
+    prior.set(a.id,previous);previous=a;
+    const day=dateInZone(a.completedAt,timeZone);
+    if(a.status!=='correct'||a.confidence){days=0;blockedDay=day;}
+    else{
+     successes.add(day);
+     if(lastDay!==day&&blockedDay!==day)days++;
+    }
+    lastDay=day;
+   }
+   stats.set(id,{latest:previous,days,lastDay,successes:successes.size});
+  }
  }
- const latest=id=>latestIndex.get(id)||null;
+ update(attempts);
+ const latest=id=>stats.get(id)?.latest||null;
  const previousAttempt=a=>prior.get(a.id);
  function reviewInfo(q, today=now()) {
   const a=latest(q.id);if(!a)return null;
-  const successes=successIndex.get(q.id)?.size||0, needs=a.status!=='correct'||a.confidence;
-  const {days:streak,lastDay:completedDay}=streakIndex.get(q.id);
+  const needs=a.status!=='correct'||a.confidence;
+  const {successes,days:streak,lastDay:completedDay}=stats.get(q.id);
   // Distinct successful days since the last lapse. Same-day retries cannot
   // advance spacing; the hash spreads cohorts without changing on reload/sync.
   const stage=Math.min(Math.max(streak-1,0),intervals.length-1);
@@ -36,5 +58,5 @@ export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
   if(['correct','assisted'].includes(a.status)&&['correct','assisted'].includes(previous.status)&&a.hintsBeforeAnswer<previous.hintsBeforeAnswer) return `ヒント${previous.hintsBeforeAnswer}つ → ${a.hintsBeforeAnswer}つで正解`;
   return null;
 }
- return {latest,previousAttempt,reviewInfo,improvement};
+ return {update,timeZone,latest,previousAttempt,reviewInfo,improvement};
 }

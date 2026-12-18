@@ -1,6 +1,6 @@
-import {normalizeAnswerText, sameAnswerSet} from './answer-grading.js';
-import {answerSetTextLimit, answerSetValues, canSubmitAnswerSet, validAnswerSetValue} from './case-answer-set.js';
-import {decimalValue, validNumericField} from './decimal-answer.js';
+import {normalizeAnswerText, canSubmitValues, gradeValues} from './answer-grading.js';
+import {answerSetTextLimit, answerSetValues, validAnswerSetValue} from './case-answer-set.js';
+import {validNumericField} from './decimal-answer.js';
 
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(value);
 const text = (value, limit) => typeof value === 'string' && [...value].length <= limit;
@@ -25,40 +25,39 @@ export function validCaseFieldResponse(field, value) {
   return [...value].length <= field.maxLength;
 }
 
+// Decode the case transport at the boundary. The grading engine only sees
+// arrays, including for a field with one value.
+function responseValues(field, value) {
+  return field.type === 'answerSet' ? answerSetValues(value) : [value];
+}
+
 export function canSubmitCaseField(field, value) {
-  return field.type === 'answerSet' ? canSubmitAnswerSet(field, value) : Boolean(value?.trim());
+  const count = field.type === 'answerSet' ? field.answerSet.slots?.length : 1;
+  return canSubmitValues(responseValues(field, value), count);
 }
 
 export function evaluateCaseField(field, response) {
-  const {value} = response;
+  const skipped = !!response.skipped;
+  let values = skipped ? [] : responseValues(field, response.value);
+  if (!values) return null;
+  let method = field.grading.method;
+  let answers = field.referenceAnswers;
   if (field.choices) {
-    const ids = field.type === 'answerSet' ? answerSetValues(value)?.filter(Boolean) : [value];
-    if (response.skipped) return 'incorrect';
-    if (!ids) return null;
-    const expectedIds = caseCorrectChoiceIds(field);
-    if (field.grading.method === 'exactChoiceSet') return sameAnswerSet(ids, expectedIds) ? 'correct' : 'incorrect';
-    if (field.type === 'singleChoice') return expectedIds.includes(value) ? 'correct' : 'incorrect';
-    const selectedLabels = ids.map(id => normalizeAnswerText(field.choices.find(choice => choice.id === id)?.label ?? id));
-    return sameAnswerSet(selectedLabels, field.referenceAnswers.map(normalizeAnswerText)) ? 'correct' : 'incorrect';
-  }
-  switch (field.grading.method) {
-    case 'exactText':
-      return field.referenceAnswers.some(answer => normalizeAnswerText(answer) === normalizeAnswerText(value)) ? 'correct' : null;
-    case 'exactDecimal': {
-      const decimal = decimalValue(value);
-      if (decimal === null) return null;
-      return field.referenceAnswers.some(answer => decimalValue(answer) === decimal) ? 'correct' : 'incorrect';
+    values = values.filter(Boolean);
+    if (method === 'exactChoiceSet') {
+      answers = field.correctChoiceIds;
+    } else if (field.type === 'singleChoice') {
+      // A key by label can accept several equivalent choices.
+      method = 'oneOf';
+      answers = caseCorrectChoiceIds(field);
+    } else {
+      method = 'exactChoiceSet';
+      values = values.map(id => normalizeAnswerText(field.choices.find(c => c.id === id)?.label ?? id));
+      answers = answers.map(normalizeAnswerText);
     }
-    case 'unordered': {
-      if (response.skipped) return 'incorrect';
-      const terms = answerSetValues(value)?.map(normalizeAnswerText).filter(Boolean);
-      if (!terms) return null;
-      if (terms.length !== field.referenceAnswers.length || !unique(terms)) return 'incorrect';
-      return sameAnswerSet(terms, field.referenceAnswers.map(normalizeAnswerText)) ? 'correct' : null;
-    }
-    default:
-      return null;
   }
+  const outcome = gradeValues({method, answers}, values, {skipped});
+  return outcome === 'needsReview' ? null : outcome;
 }
 
 function validChoices(field) {

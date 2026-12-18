@@ -16,7 +16,11 @@ pending_fixture=(pending_candidates or [q for q in bank if q['answer']!=0 and q[
 pending_id=pending_fixture['id']
 pending_hint_candidates=[q for q in bank if q['enrichment']=='topic-guide' and q['id']!=pending_id and not q['hints'][0]['revealsAnswer']]
 pending_hint_fixture=(pending_hint_candidates or [q for q in bank if q['id'].startswith('r03a-') and q['id']!=pending_id and not q['hints'][0]['revealsAnswer']])[0]
-reviewed_count=sum(q['enrichment']=='reviewed' for q in bank)
+# The published packs carry law-change flags missing from the source bank.
+ap=Path(__file__).resolve().parents[1]/'data/qualifications/ap'
+published=[q for pack in json.loads((ap/'manifest.json').read_text(encoding='utf8'))['packs'] for q in json.loads((ap/pack['url']).read_text(encoding='utf8'))]
+visible=[q for q in published if q.get('legalReview',{}).get('status')!='outdated']
+assert len(published)==len(bank)==800
 complete_exams=[file.stem for file in (Path(__file__).resolve().parents[1]/'data/lessons').glob('*.json')]
 with sync_playwright() as p:
  options={'executable_path':shutil.which('chromium'),'headless':True,'args':['--no-sandbox']}
@@ -46,36 +50,38 @@ with sync_playwright() as p:
  page.locator('[name=query]').fill('存在しない検索条件ABCXYZ');assert page.locator('#catalog-results .row').count()==0
  page.locator('[data-action=reset-filters]').click();page.locator('[name=query]').fill('DNS');assert page.locator('#catalog-results .row').count()>0
  page.locator('[data-action=reset-filters]').click();page.locator('[name=query]').fill('二乗のビット数');assert page.locator('[data-action=start][data-id=r04a-q1]').count()==1
- page.locator('[data-action=reset-filters]').click();assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f'{reviewed_count}問')
- print(f'PASS 800-question list / year-season filters / pagination / no results / OCR keyword search / {reviewed_count} reviewed',flush=True)
+ page.locator('[data-action=reset-filters]').click();assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f'{len(visible)}問')
+ print(f'PASS 800-question list / year-season filters / pagination / no results / OCR keyword search / {len(visible)} eligible',flush=True)
  for exam in complete_exams:
   reset_filters(page);q=by_id[f'{exam}-q1']
   page.locator('[name=year]').select_option(str(q['year']));page.locator('[name=season]').select_option(q['season'])
-  assert page.locator('.catalog-count').inner_text().startswith('80問'),exam
+  expected=sum(item['year']==q['year'] and item['season']==q['season'] for item in visible)
+  assert page.locator('.catalog-count').inner_text().startswith(f'{expected}問'),exam
  nav('topics');assert page.locator('.topic-card').count()==17
- nav('history');page.locator('#record-field-security input').fill('第4章 p.120 <script>alert(1)</script>');state();nav('topics');security=page.locator('#field-security');security.locator('[data-action=field-practice]').click()
+ # Field notes are available once there is an answered question.
+ open_q('r07h-q1');answer();state();nav('history');page.locator('#record-field-security summary').click();page.locator('#record-field-security input').fill('第4章 p.120 <script>alert(1)</script>');state();nav('topics');security=page.locator('#field-security');security.locator('[data-action=field-practice]').click()
  scoped=[]
  for i in range(3):
   s=state();a=next(a for a in s['attempts'] if a['id']==s['currentId']);scoped.append(a['questionId']);assert by_id[a['questionId']]['topic']=='セキュリティ'
   assert '<script>alert(1)</script>' in page.locator('.reading-context').inner_text()
   if i==0:
-   page.get_by_role('button',name='ヒントを1つ見る').click();page.get_by_role('radio').nth(by_id[a['questionId']]['answer']).check();state();page.reload();page.locator('.reading-context').wait_for();assert page.get_by_role('radio').nth(by_id[a['questionId']]['answer']).is_checked();assert 'セキュリティのみ' in page.locator('.study-toolbar').inner_text()
+   page.get_by_role('button',name='ヒントを1つ見る').click();page.get_by_role('radio').nth(by_id[a['questionId']]['answer']).check();state();page.reload();page.locator('.reading-context').wait_for();assert page.get_by_role('radio').nth(by_id[a['questionId']]['answer']).is_checked();assert '分野別' in page.locator('.study-toolbar').inner_text() and state()['session']['topicId']=='security'
   answer()
   if i<2:page.get_by_role('button',name='もう1問',exact=True).click()
  assert len(set(scoped))==3 and page.locator('.session-milestone').count()==0
- page.get_by_role('button',name='今日はここまで',exact=True).click();page.locator('.hero-start .primary').click();answer();page.get_by_role('button',name='ホーム',exact=True).click();page.locator('.hero-start .primary[data-action=entry-start]').click();assert state()['session']['topic'] is None
+ page.locator('.finish-actions .secondary').click();nav('home');page.locator('.study-entrance[data-paper-mode=all]').click();answer();page.locator('.finish-actions .secondary').click();page.locator('.study-entrance[data-paper-mode=all]').click();assert state()['session']['topic'] is None
  print('PASS textbook note / three different scoped questions / hint-selection resume / scope reset',flush=True)
- open_q('r06h-q10');page.get_by_role('button',name='ヒントを1つ見る').click();answer();open_q('r06h-q10');answer();assert 'ヒントなしで正解' in page.locator('.result .progress-feedback').inner_text()
- open_q('r06h-q1');answer(0);open_q('r06h-q1');answer();assert '不正解 → 自力で正解' in page.locator('.result .progress-feedback').inner_text()
- page.get_by_role('button',name='ヒントを1つ見る').click();s=state();a=next(a for a in s['attempts'] if a['id']==s['currentId']);assert a['status']=='correct' and a['hintsBeforeAnswer']==0 and a['hintEvents'][-1]['phase']=='after'
- nav('history');page.locator('.achievements summary').click();assert '解き直して正解' in page.locator('.achievement-list').inner_text()
+ open_q('r06h-q10');page.get_by_role('button',name='ヒントを1つ見る').click();answer();open_q('r06h-q10');answer();assert 'ヒントなしで正解' in page.locator('.result-record .progress-feedback').text_content()
+ open_q('r06h-q1');answer(0);open_q('r06h-q1');answer();assert '不正解 → 自力で正解' in page.locator('.result-record .progress-feedback').text_content()
+ page.locator('.result-hints summary').click();page.get_by_role('button',name='ヒントを1つ見る').click();s=state();a=next(a for a in s['attempts'] if a['id']==s['currentId']);assert a['status']=='correct' and a['hintsBeforeAnswer']==0 and a['hintEvents'][-1]['phase']=='after'
+ nav('history');assert '取り組んだ問題' in page.locator('.study-counts').inner_text();assert [a['status'] for a in state()['attempts'] if a['questionId']=='r06h-q1'][-2:]==['incorrect','correct']
  print('PASS individual hints / wrong-to-correct recovery / motivation / after-answer hints',flush=True)
  # A complete 2025 spring lesson and its staged hints survive resume.
  open_q('r07h-q30');assert page.locator('.hint-head h3').inner_text()=='ヒント'
  page.get_by_role('button',name='ヒントを1つ見る',exact=True).click()
  page.get_by_role('button',name='次のヒントを見る',exact=True).click()
  page.get_by_role('button',name='次のヒントを見る',exact=True).click()
- assert '1,500−20−20' in page.locator('#hints').inner_text()
+ assert '1,500－20－20' in page.locator('#hints').inner_text()
  snapshot=next(a for a in state()['attempts'] if a['id']==state()['currentId'])['materialSnapshot']
  assert snapshot['hintStatus']=='individual' and snapshot['enrichment']=='reviewed' and snapshot['choiceReasons']==by_id['r07h-q30']['choiceReasons']
  page.reload();page.locator('.hint-box').first.wait_for();assert page.locator('.hint-box').count()==3
@@ -97,7 +103,7 @@ with sync_playwright() as p:
     buttons=page.locator('[data-action=hint]');assert buttons.count()==1
     assert ('答えを含む' in buttons.inner_text())==hint['revealsAnswer']
     buttons.click();assert page.locator('.hint-box').count()==stage+1
-    assert hint['text'] in page.locator('#hints').inner_text()
+    assert hint['text'].replace('**','') in page.locator('#hints').inner_text()
     if stage==0:
      page.get_by_role('radio').nth(q['answer']).check();page.get_by_role('button',name='中断',exact=True).click()
      nav('history');open_answer_history(page);page.locator(f'[data-action=resume][data-id="{state()["attempts"][-1]["id"]}"]').click();state();page.reload();page.locator('.hint-box').wait_for()
@@ -106,13 +112,13 @@ with sync_playwright() as p:
    expected='revealed' if any(h['revealsAnswer'] for h in q['hints']) else 'assisted'
    assert a['status']==expected and a['hintsBeforeAnswer']==3,q['id']
    assert a['materialSnapshot']['choiceReasons']==q['choiceReasons'] and page.locator('.reason-list li').count()==4
-   assert q['summary'] in page.locator('.result').inner_text() and '個別の解答解説は未追加' not in page.locator('.result').inner_text()
+   assert q['summary'].replace('**','') in page.locator('.result').inner_text() and '個別の解答解説は未追加' not in page.locator('.result').inner_text()
    open_q(q['id']);a=next(a for a in state()['attempts'] if a['id']==state()['currentId'])
    assert a['hintCount']==0 and a['selected'] is None and not a['answerViewedBefore']
- print('PASS complete-exam 80-question filters / new lessons / all three stages / reveal warning / pause-resume / saved choice reasons / closed retry',flush=True)
+ print('PASS complete-exam eligibility filters / new lessons / all three stages / reveal warning / pause-resume / saved choice reasons / closed retry',flush=True)
  # Two preserved autumn lesson texts now correctly warn about their second stage.
  for id in ['r03a-q3','r03a-q4']:
-  open_q(id);page.get_by_role('button',name='ヒントを1つ見る',exact=True).click()
+  open_q(id);page.get_by_role('button',name='ヒントを1つ見る'+('（答えを含む）' if by_id[id]['hints'][0]['revealsAnswer'] else ''),exact=True).click()
   page.get_by_role('button',name='次のヒントを見る（答えを含む）',exact=True).click()
   answer();a=next(a for a in state()['attempts'] if a['id']==state()['currentId'])
   assert a['status']=='revealed' and a['answerViewedBefore'] and a['hintsBeforeAnswer']==2,id
@@ -149,19 +155,19 @@ with sync_playwright() as p:
  page.get_by_role('button',name='ヒントを1つ見る',exact=True).click();state();page.reload();page.locator('.hint-box').wait_for();assert '入力が1増えると10ミリV' in page.locator('.hint-box').inner_text()
  page.get_by_role('button',name='次のヒントを見る',exact=True).click();assert '16の位' in page.locator('#hints').inner_text()
  page.get_by_role('button',name='次のヒントを見る',exact=True).click();assert '130×10' in page.locator('#hints').inner_text() and 'V単位なら' not in page.locator('#hints').inner_text()
- answer();assert '1,300ミリV' in page.locator('.result').inner_text() and page.locator('.reason-list li').count()==4
+ answer();assert '1,300ミリV' in page.locator('.result').text_content() and page.locator('.reason-list li').count()==4
  # Completed attempts with an older individual hint can restart too; no answer is carried.
  completed=state();a=next(a for a in completed['attempts'] if a['id']==completed['currentId']);a['materialSnapshot']['hints'][0]['text']='更新前の個別ヒント'
- write_state(page,completed);page.reload();page.locator('.hint-head h3').wait_for()
+ write_state(page,completed);page.reload();page.locator('.result-hints summary').click();page.locator('.hint-head h3').wait_for()
  page.get_by_role('button',name='最新の教材で解き直す',exact=True).click();s=state();a=next(a for a in s['attempts'] if a['id']==s['currentId']);assert a['selected'] is None and a['hintCount']==0 and not a['answerViewedBefore']
  print('PASS reported DAC question / decimal place-value reasoning / old guide to latest hints / selection preserved / old history unchanged / completed retry starts closed',flush=True)
  exam_name=f"{pending_fixture['year']}年 {'春期' if pending_fixture['season']=='spring' else '秋期'}"
  open_q(pending_id);assert page.locator('.source-question img').count()==1;assert exam_name in page.locator('.question-meta').inner_text()
- answer(0);assert '不正解' in page.locator('#result-heading').inner_text();assert '正解：'+pending_fixture['choices'][pending_fixture['answer']]['label'] in page.locator('.result').inner_text()
+ answer(0);assert '不正解' in page.locator('#result-heading').inner_text();assert page.locator('.answer-selection strong').last.inner_text()==pending_fixture['choices'][pending_fixture['answer']]['label']
  if pending_fixture['enrichment']=='topic-guide':
   assert '個別の解答解説は未追加' in page.locator('.result').inner_text() and '分野の復習メモ' in page.locator('.result').inner_text();assert page.locator('.reason-list').count()==0
  else:
-  assert pending_fixture['summary'] in page.locator('.result').inner_text();assert '個別の解答解説は未追加' not in page.locator('.result').inner_text();assert page.locator('.reason-list li').count()==4
+  assert pending_fixture['summary'].replace('**','') in page.locator('.result').inner_text();assert '個別の解答解説は未追加' not in page.locator('.result').inner_text();assert page.locator('.reason-list li').count()==4
  nav('review');assert page.locator(f'[data-action=review-start][data-id={pending_id}]').count()==1
  nav('materials');reset_filters(page);page.locator('[name=year]').select_option(str(pending_fixture['year']));page.locator('[name=season]').select_option(pending_fixture['season']);page.locator('[name=query]').fill(pending_fixture['title']);edit_material(page,pending_id)
  page.locator('[name=hint0]').fill('自分用メモ <script>alert(1)</script>');page.locator('[name=explanation]').fill('教科書 p.60 を確認');page.get_by_role('button',name='編集を保存する').click()
@@ -170,7 +176,7 @@ with sync_playwright() as p:
  assert old['materialSnapshot']['hints']==pending_fixture['hints'];assert '教科書 p.60 を確認' not in page.locator('.result').inner_text()
  assert ('個別の解答解説は未追加' in page.locator('.result').inner_text())==(pending_fixture['enrichment']=='topic-guide')
  open_q(pending_id);page.get_by_role('button',name='ヒントを1つ見る').click();assert '<script>alert(1)</script>' in page.locator('.hint-box').inner_text();assert page.locator('.hint-box script').count()==0
- nav('materials');reset_filters(page);assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f"{reviewed_count+(pending_fixture['enrichment']=='topic-guide')}問");page.locator('[name=query]').fill(pending_fixture['title']);assert '自分で編集した教材' in page.locator('#catalog-results').inner_text();open_q(pending_id)
+ nav('materials');reset_filters(page);assert page.locator('#catalog-results .row').count()==20;assert page.locator('.catalog-count').inner_text().startswith(f"{len(visible)}問");page.locator('[name=query]').fill(pending_fixture['title']);assert '自分で編集した教材' in page.locator('#catalog-results').inner_text();open_q(pending_id)
  print('PASS scanned source / official key / explanation status / retry / personal notes / immutable snapshot',flush=True)
  if page.locator('.original-question').count():
   page.locator('.original-question>summary').click()
@@ -183,8 +189,8 @@ with sync_playwright() as p:
  open_data_management(page)
  with page.expect_download() as download:page.get_by_role('button',name='学習記録を書き出す',exact=True).click()
  backup=ROOT/'record.json';download.value.save_as(str(backup));page.on('dialog',lambda d:d.accept());page.locator('#import-state').set_input_files(str(backup));page.wait_for_function('document.querySelector("#settings-status").textContent.includes("読み込みました")')
- original=state();bad=json.loads(backup.read_text());bad['records'][0]['lesson']['stem']='<img src=x onerror=alert(1)>';bad_path=ROOT/'bad.json';bad_path.write_text(json.dumps(bad));page.locator('#settings-status').evaluate('(e)=>e.textContent=""');page.locator('#import-state').set_input_files(str(bad_path));page.wait_for_function('document.querySelector("#settings-status").textContent.includes("現在の記録は変更していません")');assert '現在の記録は変更していません' in page.locator('#settings-status').inner_text();assert state()==original
- bad=json.loads(backup.read_text());bad['records'][0]['lesson']['hintStatus']='invalid';bad_path.write_text(json.dumps(bad));page.locator('#settings-status').evaluate('(e)=>e.textContent=""');page.locator('#import-state').set_input_files(str(bad_path));page.wait_for_function('document.querySelector("#settings-status").textContent.includes("現在の記録は変更していません")');assert '現在の記録は変更していません' in page.locator('#settings-status').inner_text();assert state()==original
+ original=state();bad=json.loads(backup.read_text());bad['materials'][bad['records'][0]['materialIndex']]['lesson']['stem']='<img src=x onerror=alert(1)>';bad_path=ROOT/'bad.json';bad_path.write_text(json.dumps(bad));page.locator('#settings-status').evaluate('(e)=>e.textContent=""');page.locator('#import-state').set_input_files(str(bad_path));page.wait_for_function('document.querySelector("#settings-status").textContent.includes("現在の記録は変更していません")');assert '現在の記録は変更していません' in page.locator('#settings-status').inner_text();assert state()==original
+ bad=json.loads(backup.read_text());bad['materials'][bad['records'][0]['materialIndex']]['lesson']['hintStatus']='invalid';bad_path.write_text(json.dumps(bad));page.locator('#settings-status').evaluate('(e)=>e.textContent=""');page.locator('#import-state').set_input_files(str(bad_path));page.wait_for_function('document.querySelector("#settings-status").textContent.includes("現在の記録は変更していません")');assert '現在の記録は変更していません' in page.locator('#settings-status').inner_text();assert state()==original
  page.get_by_role('button',name='設定を閉じる',exact=True).click();nav('home');page.screenshot(path=str(ROOT/'home-mobile.png'),full_page=True);nav('topics');page.evaluate('document.documentElement.style.fontSize="32px"');assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  assert not errors,errors
  print('PASS mobile image zoom / 200% text / valid backup import / hostile snapshot rejection / no runtime errors',flush=True)

@@ -74,6 +74,7 @@ with sync_playwright() as p:
    pg.set_viewport_size({'width':width,'height':844});assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),(view,width)
    if width==390:pg.screenshot(path=str(ART/(view+'.png')),full_page=False)
    pg.evaluate('document.documentElement.style.fontSize="32px"');assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),(view,width,'200%');pg.evaluate('document.documentElement.style.fontSize=""')
- nav(pg,'topics');pg.evaluate('async()=>await navigator.serviceWorker.ready');ctx.set_offline(True);pg.reload();pg.locator('.field-list').wait_for();nav(pg,'history');assert pg.locator('#record-field-network .field-note-input').input_value()=='';ctx.set_offline(False)
+ nav(pg,'topics');assert state(pg)['view']=='topics'
+ pg.evaluate('async()=>await navigator.serviceWorker.ready');ctx.set_offline(True);pg.reload();pg.locator('.field-list').wait_for();nav(pg,'history');assert pg.locator('#record-field-network .field-note-input').input_value()=='';ctx.set_offline(False)
  assert not errors,errors;b.close()
 print('PASS home/field/record/review routes / fixed ordering / 25% self-only latest unique records / inline notes and escaping / scope-owned resume / paper conditions / diagnostic separation / field-limited review and return / snapshot preserved / mobile and 200% / offline records')

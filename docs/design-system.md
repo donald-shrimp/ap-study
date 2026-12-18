@@ -34,6 +34,25 @@
 
 `.primary` は常に同じ塗り色ではない。**白い内容面では緑、紺の開始カードでは白**という科目Aの文脈を守る。開始は `studyEntryButton`、中断は `studyBackButton`、AI質問は `aiQuestionButton` を使用する。共有実装は `src/ui/study-controls.js`。
 
+## 共通部品の使い分け
+
+新しい資格では `data/qualifications/catalog.json` の学習対象を生成する教材設定を確認する。通常問題は `questionAttempts`、共通本文を持つ大問は `cases` から既存の画面に入る。大問の分割表示は全資格共通で、資格IDの追加登録は不要。分割比率は資格ごとに保存し、応用情報だけは新しい設定がない場合に以前の共通キーを読み出す。見出しと回答欄の設問文は `src/ui/written-prompt.js` で組み立てる。資格や設問のIDで表示を切り替えない。本文と回答欄から判断できる操作の定型文だけを省き、固有の設問文と条件を残す。
+
+| 変更したい箇所 | 実装先 | 呼び出し側が決めること |
+| --- | --- | --- |
+| ホーム、記録見出し、記録が空の画面 | [study-panels.js](../src/ui/study-panels.js) | 開始候補の順序、補助機能、記録の集計単位 |
+| 分野の開始行、開始・中断・AI、回答の操作列 | [study-controls.js](../src/ui/study-controls.js) | 操作名、対象、押せる条件、一括回答と個別回答の優先度 |
+| 問題上部、通常問題・診断・模試の本文と選択肢の順序、結果枠と解説 | [study-panels.js](../src/ui/study-panels.js) | 図の操作、正誤の意味、開示の可否、解説の初期開閉、次の移動先 |
+| ラジオ、チェックボックス、選択状態、正誤と読み上げ | [choice-group.js](../src/ui/choice-group.js) | 単一・複数、選択済みID、入力値、表示可能な正答ID |
+| 大問の各回答欄 | [written-field.js](../src/ui/written-field.js) | 表示する小問、入力の保存、確定・自己評価・再開の操作 |
+
+- 通常問題と大問は `session-navigation.js` の `resultDestination` で解答後の戻り先を決め、`studyExitButton` で表示する。学習計画の画面から開始したら計画、ホームの計画欄から開始したらホームへ戻る。中断先は `sessionRoute` で決め、通常問題と大問はホーム、診断・模試はそれぞれの一覧へ戻る。
+- `choiceGroupHTML` は選択状態をIDで受け取る。通常問題の入力値だけは既存のイベント処理に合わせて `valueFor` で添字に変換する。診断・模試と大問はIDのまま渡す。
+- `locked` は入力の確定を表す。正答を出せない間は `correctIds` を渡さない。空配列は「開示済みで正答なし」の意味になる。試験中は色・読み上げ・解説・AIにも正答を出さない。
+- `…HTML` 引数は表示側で組み立てたHTML専用。教材や入力の文字列は `esc` または本文用のレンダラーを通す。属性名は実装側で固定し、属性値を `controlAttributes` でエスケープする。
+- 正誤判定と解説データの選択は `src/domain/` に置く。画面とAI連携は同じ `feedbackForSlot` を使う。表示部品は保存、同期、画面遷移を行わない。
+- 余白・文字倍率・状態色は共通セレクタで調整する。別の画面で同じ役割のHTMLを作り直す前に、この表の部品へ必要な差分を渡せるか確認する。新しいモジュールを追加したら `sw.js` の事前保存対象とシェル版を更新する。
+
 ## 操作と配置
 
 - ロゴは現在の資格・科目のホームへ戻る。資格・科目名は選択画面へ進む。学習／分野／記録は共通のナビに置く。問題画面ではナビを畳み、中断・終了など画面内の操作で戻る。
@@ -109,7 +128,9 @@
 新しい画面では、科目Aの既存部品を選ぶ→状態と役割を確認する→必要な差分だけ足す→科目Aと新画面を比較する。仕様書と見た目だけで完了にせず、保存・再開・開示・オフラインも確認する。
 
 ```sh
-python tests/design-language.py          # 科目Aとの実スタイル比較、色・文字・入力・開示
+node --test tests/study-components.mjs    # 選択・開示・読み上げ・入力値の互換性
+python tests/design-language.py          # 3資格5科目の余白・文字・色、入力と開示
+python tests/case-grading.py --browser   # 新しい資格での共通分割表示と回答
 python tests/case-study-navigation.py    # 範囲・順序・中断・バックアップ・オフライン
 python tests/fp2-practical-published.py  # FP実技全160問・274欄と図の実画面
 python tests/pwa.py                     # 更新と既存記録の保持

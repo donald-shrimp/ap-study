@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import tempfile
 import time
 from playwright.sync_api import sync_playwright
 from browser_storage import nav, open_answer_history, wait_for_async
@@ -67,7 +68,8 @@ with sync_playwright() as p:
     print('PASS two browsers / selected choice and hint checkpoint / concurrent continuation keeps both answers',flush=True)
     # Post-answer hints on a downloaded completed attempt merge without another grade.
     nav(second,'history');correct=[a for a in history if a['status']=='assisted'][0]
-    open_answer_history(second);second.locator('[data-action=resume][data-id="'+correct['id']+'"]').click();second.locator('[data-action=hint]').click();synced(second);synced(first)
+    open_answer_history(second);second.locator('[data-action=resume][data-id="'+correct['id']+'"]').click()
+    second.locator('.result-hints summary').click();second.locator('[data-action=hint]').click();synced(second);synced(first)
     wait_for_async(first,'async()=>(await ('+READ+')()).state.attempts.some(a=>a.id==='+json.dumps(correct['id'])+'&&a.hintCount===2)',timeout=30000)
     history=state(first)['state']['attempts'];assert len([a for a in history if a['completedAt']])==2
     assert next(a for a in history if a['id']==correct['id'])['hintCount']==2
@@ -87,7 +89,7 @@ with sync_playwright() as p:
     login(third,email);wait_for_async(third,'async()=>(await ('+READ+')()).state.attempts.filter(a=>a.completedAt).length===3');assert len([a for a in state(third)['state']['attempts'] if a['completedAt']])==3
     assert third.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     assert not errors,errors
-    third.screenshot(path='/workspace/scratch/firebase-sync/synced-mobile.png',full_page=True)
+    third.screenshot(path=os.path.join(tempfile.mkdtemp(prefix='hitomon-sync-'),'synced-mobile.png'),full_page=True)
     print('PASS logout restores guest / UID isolation / fresh third browser / mobile viewport / no page errors',flush=True)
     for c in contexts:c.close()
     browser.close()

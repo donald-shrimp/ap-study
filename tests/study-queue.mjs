@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {studyQueue,caseRecommendation,validCaseScope} from '../src/domain/study-queue.js';
+import {queueEntry,studyQueue,caseRecommendation,validCaseScope} from '../src/domain/study-queue.js';
 const items=[{id:'q10',examPartId:'written',topicId:'network',packId:'2025',number:10},{id:'q2',examPartId:'written',topicId:'security',packId:'2025',number:2},{id:'q1',examPartId:'written',topicId:'network',packId:'2025',number:1},{id:'other',examPartId:'objective',topicId:'network',packId:'2025',number:1},{id:'old',examPartId:'written',topicId:'network',packId:'2024',number:1}];
 test('scope + number ordering preserves whole materials, numeric order and visited exclusions',()=>{
  assert.deepEqual(studyQueue(items,{scope:{examPartId:'written',packId:'2025',order:'number'}}).map(x=>x.id),['q1','q2','q10']);
@@ -21,6 +21,8 @@ for(const id of ['ap','fp2'])test(`${id}: explicit case catalog covers current s
  assert.equal(catalog.entries.length,cs.length);assert.deepEqual(new Set(catalog.entries.map(e=>e.caseId)),new Set(cs.map(c=>c.id)));
  assert.deepEqual(manifest.cases.index,catalog.entries);
  const scope={examPartId:q.examParts.find(p=>p.unit==='cases').id,topicId:null,topicIds:[],packId:catalog.entries[0].packId,order:'number',sessionId:'fixture'};
+ assert.equal(validCaseScope({...scope,returnView:'planning'},q,catalog.entries),true);
+ assert.equal(validCaseScope({...scope,returnView:'materials'},q,catalog.entries),false);
  assert.equal(validCaseScope(scope,q,catalog.entries),true);assert.equal(validCaseScope({...scope,order:'random'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,examPartId:'objective'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,topicIds:['unknown']},q,catalog.entries),false);
@@ -50,4 +52,21 @@ test('AP subject B uses the IPA booklet fields across published sessions',()=>{
  assert.equal(validCaseScope(legacy,manifest,index),true);
  assert(new Set(studyQueue(items,{scope:legacy}).map(c=>c.number)).size>=2);
  assert.deepEqual(studyQueue(items,{scope:legacy}).map(c=>c.id),items.filter(c=>c.topicId==='service').map(c=>c.id));
+});
+
+test('中断の再開は範囲内の最新の取り組みを選び、番号順では順番を守る',()=>{
+ const queue=studyQueue(items,{scope:{examPartIds:['written'],packId:'2025',order:'number'}});
+ const pending=[
+  {id:'early',caseId:'q1',updatedAt:'2026-01-01'},
+  {id:'late',caseId:'q1',updatedAt:'2026-01-02'},
+  {id:'recent',caseId:'q10',updatedAt:'2026-01-03'},
+  {id:'other',caseId:'old',updatedAt:'2026-01-04'}
+ ];
+ const pick=policy=>queueEntry(queue,pending,{materialId:r=>r.caseId,policy});
+ assert.equal(pick('resume-latest').pending.id,'recent');
+ assert.equal(pick('prefer-unpaused').item.id,'q2');
+ assert.equal(pick('in-order').pending.id,'late');
+ pending.push({id:'last',caseId:'q2',updatedAt:'2026-01-05'});
+ assert.equal(pick('prefer-unpaused').pending.id,'late');
+ assert.equal(queueEntry([],pending,{materialId:r=>r.caseId,policy:'in-order'}),null);
 });

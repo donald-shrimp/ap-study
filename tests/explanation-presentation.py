@@ -90,7 +90,7 @@ try:
     f.explanation='**ケース条件**を確認。\\n\\n$$x_1=2$$\\n\\n| A | B |\\n| --- | --- |\\n| **表の条件** | 2 |\\n\\n```\\n**literal** <tag>\\n```';
     const run=createCaseRun(c),local=createLocalStore({qualificationId:qual,rootPath:root.pathname}),identity=await local.identity(),ws=createWorkspaceStore({...identity,rootPath:root.pathname,namespaceName:'written',validate:(_,r)=>validateCaseRun(r,catalog.manifest)});
     await ws.write('case',run.id,run,0);const suffix=catalog.manifest.examParts.filter(p=>p.unit==='cases').length>1?':'+part:'';
-    localStorage.setItem(`hitomon-v2:${root.pathname}:${identity.owner}:${qual}:written-view${suffix}`,JSON.stringify({currentId:run.id,view:'study'}));await ws.close();await local.close();
+    localStorage.setItem(`hitomon-v3:${root.pathname}:${identity.owner}:${qual}:written-view${suffix}`,JSON.stringify({currentId:run.id,view:'study'}));await ws.close();await local.close();
     return {key:c.items[0].id+'--'+f.id,type:f.type,answer:f.type==='singleChoice'?f.choices.find(c=>c.label===f.referenceAnswers[0]).id:f.referenceAnswers[0]};
    }''',{'qual':qual,'part':part})
    pg.reload();pg.locator('.written-layout').wait_for();field=pg.locator('section.written-field[data-written-key="'+info['key']+'"]');assert field.locator('.written-answer').count()==0

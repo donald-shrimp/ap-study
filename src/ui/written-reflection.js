@@ -1,3 +1,4 @@
+import {studyToolbarHTML} from './study-panels.js';
 import {linkedCaseField} from '../domain/case-answer-set.js';
 import {esc} from '../utils.js';
 import {questionTextHTML} from './question-text.js';
@@ -47,7 +48,8 @@ export function writtenReflectionHTML({run, explanation, state, loading, failed,
     const heading=section.heading.replace(/^設問[^｜]*｜/,'');
     return `<li><button class="button quiet written-reflection-jump" data-action="written-reflection-jump" data-id="${esc(section.id)}">${labels.length?`<span class="small muted">${esc(labels.join('・'))}</span>`:''}<span>${esc(heading)}</span><span aria-hidden="true">↓</span></button></li>`;
   }).join('');
-  return `<div class="study-toolbar written-toolbar"><button class="button secondary" data-action="written-reflection-study" data-pane="questions">回答に戻る</button></div>
+  const back='<button class="button secondary" data-action="written-reflection-study" data-pane="questions">回答に戻る</button>';
+  return `${studyToolbarHTML(back,{className:'written-toolbar'})}
     <div class="page-heading written-reflection-heading"><p class="small muted">大問の振り返り</p><h1 id="written-reflection-title" tabindex="-1">${esc(title)}</h1></div>
     <article class="panel written-reflection" ${loading?'aria-busy="true"':''}>
       ${loading?'<p role="status">大問解説を読み込んでいます。</p>':''}

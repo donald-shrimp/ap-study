@@ -18,11 +18,6 @@ export function validAnswerSetValue(field,value){
  return entries.length>=1&&entries.every(entry=>[...entry].length<=answerSetTextLimit(field));
 }
 
-export function canSubmitAnswerSet(field,value){
- const entries=answerSetValues(value);
- return Boolean(entries?.length&&(field.answerSet.slots?entries.every(entry=>entry.trim()):entries.some(entry=>entry.trim())));
-}
-
 export function formatAnswerSet(field,value){
  return (answerSetValues(value)||[]).map(entry=>{
   const choice=field.choices?.find(option=>option.id===entry);

@@ -83,7 +83,7 @@ with sync_playwright() as p:
     assert json.loads(Path(download.value.path()).read_text())['events']==[]
     assert state(page)['attempts']==before['attempts']
     with page.expect_download() as download:page.locator('#export-state').click()
-    backup=json.loads(Path(download.value.path()).read_text());restored=page.evaluate("async backup=>(await import('/src/v2/records.js')).decodeState(backup)",backup)
+    backup=json.loads(Path(download.value.path()).read_text());restored=page.evaluate("async backup=>(await import('/src/storage/backup.js')).decodeState(backup,'ap')",backup)
     assert restored['attempts']==before['attempts']
     assert page.locator('[data-action=export-diagnostics], #import-diagnostics').count()==0
     legacy={'format':'hitomon-diagnostics','version':2,'qualificationId':'ap','runs':[]}

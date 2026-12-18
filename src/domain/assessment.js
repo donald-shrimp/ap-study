@@ -1,4 +1,5 @@
-import {isMultiple,validResponse,canonicalIds,canSubmitIds,matchesChoiceAnswer} from './question-format.js';
+import {reviewOpen} from './learning-session.js';
+import {choiceAnswerState,isMultiple,validResponse,changeSelection,canSubmitIds,matchesChoiceAnswer} from './question-format.js';
 import {createAttempt,selectAnswer,finalizeAttempt,toggleChoice} from './study.js';
 import {questionFamily,questionKind,canUseQuestion} from './content-policy.js';
 import {validAssessmentSize,validSelectionPolicy,diagnosticPolicy} from './assessment-policy.js';
@@ -8,10 +9,17 @@ export function createAssessment(questions,qualification,attempts=[],catalogRevi
  const startedAt=new Date().toISOString(),seen=new Set(attempts.map(a=>a.questionId));
  return {id:crypto.randomUUID(),qualificationId:qualification.id,version:2,blueprintVersion:Math.max(4,qualification.diagnosticBlueprint?.version||4),selectionPolicy:diagnosticPolicy(qualification),catalogRevision,assistance:'none',feedback:'after-finish',size:questions.length,status:'in_progress',startedAt,completedAt:null,currentIndex:0,currentChoiceId:null,responses:{},slots:questions.map(q=>({id:crypto.randomUUID(),attempt:createAttempt(q,{at:startedAt,diagnostic:true}),previouslySeen:seen.has(q.id),kind:questionKind(q),parentQuestionId:q.parentQuestionId||null,parentPreviouslySeen:q.parentQuestionId?seen.has(q.parentQuestionId):null}))};
 }
+const responseIds=value=>value==null?[]:Array.isArray(value)?value:[value];
+
+export function submitCurrentAssessment(run,{skip=false}={}){
+ if(!skip&&!assessmentSlot(run).answer.canSubmit)throw Error('有効な選択肢を選んでください。');
+ return submitAssessment(run,skip?null:run.currentChoiceId);
+}
+
 export function submitAssessment(run,choiceId){
  if(run.status!=='in_progress')throw new Error('終了した診断には回答できません。');
  const slot=run.slots[run.currentIndex];if(Object.hasOwn(run.responses,slot.id))throw new Error('この回答は確定しています。');
- if(choiceId!==null&&(!validResponse(slot.attempt.questionSnapshot,choiceId)||!canSubmitIds(slot.attempt.questionSnapshot,Array.isArray(choiceId)?choiceId:[choiceId])))throw new Error('有効な選択肢を選んでください。');
+ if(choiceId!==null&&(!validResponse(slot.attempt.questionSnapshot,choiceId)||!canSubmitIds(slot.attempt.questionSnapshot,responseIds(choiceId))))throw new Error('有効な選択肢を選んでください。');
  run.responses[slot.id]=Array.isArray(choiceId)?[...choiceId]:choiceId;run.currentChoiceId=null;
  if(run.currentIndex<run.size-1)run.currentIndex++;else finishAssessment(run);
  return run;
@@ -23,10 +31,14 @@ export function finishAssessment(run){
 // Results are derived from the finalized run, rather than duplicated in the
 // attempt outbox. A run has one canonical slot per question across devices.
 const resultsCache=new WeakMap();
+export function assessmentReviewOpen(run){
+ const finished=run.status==='completed'||run.status==='ended_early';
+ return reviewOpen({timing:'after-finish',finished});
+}
 export function assessmentAttempts(run){
- if(run.status==='in_progress')return [];
+ if(!assessmentReviewOpen(run))return [];
  if(resultsCache.has(run))return resultsCache.get(run);
- const result=run.slots.filter(s=>Object.hasOwn(run.responses,s.id)&&run.responses[s.id]!==null).map(s=>{const a=structuredClone(s.attempt);a.id=s.id;const q=a.questionSnapshot,response=run.responses[s.id];if(isMultiple(q)){for(const id of response)toggleChoice(a,id,true);}else selectAnswer(a,q.choices.findIndex(c=>c.id===response));finalizeAttempt(a,matchesChoiceAnswer(q,Array.isArray(response)?response:[response])?'correct':'incorrect',run.completedAt);a.diagnosticRunId=run.id;return a;});
+ const result=run.slots.filter(s=>Object.hasOwn(run.responses,s.id)&&run.responses[s.id]!==null).map(s=>{const a=structuredClone(s.attempt);a.id=s.id;const q=a.questionSnapshot,response=run.responses[s.id];if(isMultiple(q)){for(const id of response)toggleChoice(a,id,true);}else selectAnswer(a,q.choices.findIndex(c=>c.id===response));finalizeAttempt(a,matchesChoiceAnswer(q,responseIds(response))?'correct':'incorrect',run.completedAt);a.diagnosticRunId=run.id;return a;});
  resultsCache.set(run,result);return result;
 }
 export function assessmentExposure(run){
@@ -41,8 +53,19 @@ export function assessmentResult(run,qualification){
  const items=run.slots.map((s,i)=>{const q=s.attempt.questionSnapshot;return {questionId:q.id,questionVersion:q.version,...(isMultiple(q)?{type:q.type,selection:structuredClone(q.selection),grading:structuredClone(q.grading||{method:'exactChoiceSet'}),selectedChoiceIds:byId.get(s.id)?.selectedChoiceIds||[]}:{}),...Object.fromEntries(['syllabusId','syllabus','language','objectiveIds','objectivesSnapshot','sourceRefs'].filter(k=>q[k]!==undefined).map(k=>[k,structuredClone(q[k])])),topicId:q.topicId,kind:s.kind||questionKind(q),parentQuestionId:s.parentQuestionId||null,previouslySeen:s.previouslySeen,parentPreviouslySeen:s.parentPreviouslySeen??null,exposed:i<=run.currentIndex||Object.hasOwn(run.responses,s.id),skipped:Object.hasOwn(run.responses,s.id)&&run.responses[s.id]===null,outcome:byId.get(s.id)?.status||'unanswered'};});
  return {id:run.id,status:run.status,completedAt:run.completedAt,size:run.size,answered:attempts.length,correct,incorrect:attempts.length-correct,unanswered:run.size-attempts.length,exposed:assessmentExposure(run).length,skipped:Object.values(run.responses).filter(value=>value===null).length,correctRate:attempts.length?correct/attempts.length:null,previouslySeen:run.slots.filter(s=>s.previouslySeen).length,assistance:'none',blueprintVersion:run.blueprintVersion,selectionPolicy:run.selectionPolicy?structuredClone(run.selectionPolicy):null,catalogRevision:run.catalogRevision,composition:sourceCounts(run.slots),items,topics:[...topics.values()].map(t=>{const rows=attempts.filter(a=>a.questionSnapshot.topicId===t.id);return {topicId:t.id,label:t.name,answered:rows.length,correct:rows.filter(a=>a.status==='correct').length,composition:sourceCounts(run.slots.filter(s=>s.attempt.questionSnapshot.topicId===t.id))};})};
 }
+export function assessmentSlot(run,index=run.currentIndex){
+ const slot=run.slots[index];
+ const submitted=Object.hasOwn(run.responses,slot.id);
+ const editable=index===run.currentIndex&&run.status==='in_progress'&&!submitted;
+ const choice=submitted?run.responses[slot.id]:editable?run.currentChoiceId:null;
+ const answer=choiceAnswerState(slot.attempt.questionSnapshot,responseIds(choice),{
+  submitted,open:assessmentReviewOpen(run),editable
+ });
+ // A deliberate skip is final for progression but counts as unanswered.
+ return {...slot,answer,answered:submitted&&choice!==null,skipped:submitted&&choice===null};
+}
 export function assessmentSlots(run){
- return run.slots.map((s,i)=>{const answered=Object.hasOwn(run.responses,s.id),choice=answered?run.responses[s.id]:i===run.currentIndex&&run.status==='in_progress'?run.currentChoiceId:null;return {...s,selectedChoiceId:choice,submitted:answered&&choice!==null,skipped:answered&&choice===null};});
+ return run.slots.map((_,index)=>assessmentSlot(run,index));
 }
 export function validateAssessment(run,qualification,validateAttempt,{size,diagnostic=false}){
  const fail=()=>{throw new Error('診断データの形式を確認できません。記録は変更していません。');};
@@ -58,7 +81,7 @@ export function validateAssessment(run,qualification,validateAttempt,{size,diagn
   if(typeof q.topicId!=='string'||!q.topicId||typeof q.examPartId!=='string'||!q.examPartId||!canUseQuestion(q,diagnostic?'diagnostic':'mock'))fail();
   if(!diagnostic||run.blueprintVersion>=2){if(slot.kind!==questionKind(q)||slot.parentQuestionId!==(q.parentQuestionId||null)||(q.parentQuestionId?typeof slot.parentPreviouslySeen!=='boolean':slot.parentPreviouslySeen!==null)||families.has(family))fail();families.add(family);}else if(!canUseQuestion(q,'practice'))fail();
   if(a.status!=='in_progress'||a.hintCount!==0||a.hintEvents.length||a.answerViewedBefore||a.selected!==null||(a.selectedChoiceIds?.length||0)>0||questions.has(a.questionId)||a.qualificationId!==qualification.id)fail();questions.add(a.questionId);
-  if(Object.hasOwn(run.responses,slot.id)&&run.responses[slot.id]!==null&&(!validResponse(q,run.responses[slot.id])||!canSubmitIds(q,Array.isArray(run.responses[slot.id])?run.responses[slot.id]:[run.responses[slot.id]])))fail();
+  if(Object.hasOwn(run.responses,slot.id)&&run.responses[slot.id]!==null&&(!validResponse(q,run.responses[slot.id])||!canSubmitIds(q,responseIds(run.responses[slot.id]))))fail();
  }
  if(diagnostic&&run.selectionPolicy){
   const p=run.selectionPolicy,topics=new Set(run.slots.map(s=>s.attempt.questionSnapshot.topicId));
@@ -80,7 +103,7 @@ export function validateAssessment(run,qualification,validateAttempt,{size,diagn
 
 export function chooseAssessment(run,id,checked=true){
  if(run.status!=='in_progress'||Object.hasOwn(run.responses,run.slots[run.currentIndex].id))throw Error('この回答は確定しています。');
- const q=run.slots[run.currentIndex].attempt.questionSnapshot;if(!q.choices.some(c=>c.id===id))throw Error('選択肢を確認できません。');
- if(!isMultiple(q)){run.currentChoiceId=id;return;}
- const ids=new Set(run.currentChoiceId||[]);if(checked)ids.add(id);else ids.delete(id);run.currentChoiceId=canonicalIds(q,[...ids]);
+ const q=run.slots[run.currentIndex].attempt.questionSnapshot;
+ const ids=changeSelection(q,run.currentChoiceId,id,checked);
+ run.currentChoiceId=isMultiple(q)?ids:ids[0];
 }

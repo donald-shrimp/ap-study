@@ -9,8 +9,8 @@ with sync_playwright() as p:
  pg.evaluate(SETUP,{'conflict':True});pg.reload();field.wait_for();assert field.input_value()=='中断時の入力';pg.locator('[data-action=note-remote][data-topic-id=network]').click();pg.wait_for_function('document.querySelector("[data-reading-topic=ネットワーク]").value==="別の変更"')
  field.fill('バックアップのメモ');pg.locator('.sidebar [data-view=home]').click();settings(pg)
  with pg.expect_download() as event:open_data_management(pg);pg.locator('#export-state').click()
- path=Path('/tmp/personal-backup-'+str(time.time_ns())+'.json');event.value.save_as(path)
- close_settings(pg);pg.locator('.sidebar [data-view=history]').click();field.fill('読み込み前のメモ');pg.locator('.sidebar [data-view=home]').click();settings(pg);pg.on('dialog',lambda d:d.accept());open_data_management(pg);pg.locator('#import-state').set_input_files(str(path));pg.wait_for_function('document.getElementById("settings-status").textContent.includes("読み込みました")');close_settings(pg);pg.locator('.sidebar [data-view=history]').click();assert field.input_value()=='バックアップのメモ'
+ path=event.value.path()
+ close_settings(pg);pg.locator('.sidebar [data-view=history]').click();pg.locator('#record-field-network .field-note-editor > summary').click();field.fill('読み込み前のメモ');pg.locator('.sidebar [data-view=home]').click();settings(pg);pg.on('dialog',lambda d:d.accept());open_data_management(pg);pg.locator('#import-state').set_input_files(str(path));pg.wait_for_function('document.getElementById("settings-status").textContent.includes("読み込みました")');close_settings(pg);pg.locator('.sidebar [data-view=history]').click();assert field.input_value()=='バックアップのメモ'
  settings(pg);open_data_management(pg);pg.locator('#clear-state').evaluate('(el)=>el.click()');pg.wait_for_function('document.getElementById("settings-status").textContent.includes("削除しました")');close_settings(pg);pg.locator('.sidebar [data-view=history]').click();assert field.input_value()=='バックアップのメモ'
- assert not errors,errors;b.close();path.unlink()
+ assert not errors,errors;b.close()
 print('PASS interrupted draft recovered / stale draft retained until choice / memo backup replacement / normal reset retains notes / no browser errors')
