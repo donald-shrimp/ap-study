@@ -9,7 +9,7 @@
 - [配信ジョブ](https://github.com/donald-shrimp/ap-study/actions/runs/50323444310)成功。公開URLで3資格5科目を確認。サービスワーカーのキャッシュにあるHTML・JS・CSS全103ファイルが公開コミットとバイト単位で一致した。ゲストでオフライン再読込、ヒント・選択・画像の復元を確認した。
 - Auth・Firestore Emulatorで旧版からの更新を検証。ログイン状態、通常学習の選択・ヒント、模試80問の教材と確定・選択途中の回答、大問の下書きを引き継いだ。旧版の別端末でも更新後の通常学習・大問を読めた。
 - 実アカウントでは新版での別端末への同期、実機での日本語入力を確認する。端末の旧DBは残るが自動移行しない。旧版の未送信記録やゲスト履歴には[バックアップ変換手順](learning-record-v3.md)を使う。Firestoreの設定、料金プラン、ドメインは今回変更していない。
-- 公開後のローカル作業として、Windowsで `data/questions.json` を再生成した際にCRLFが混入する問題を教材生成ツールで修正した。Windowsで `ap-source-corrections.py` の12件と `ap-lesson-quality.py` の29件が通過。公開版の教材とアプリには変更なし。この修正と本引き継ぎ更新は `de275d7` に含まれない。
+- 公開後に教材生成ツールの修正 `43e2f06` を `main` に統合した。Windowsでも `data/questions.json` をUTF-8・LFで再生成する。`ap-source-corrections.py` の12件と `ap-lesson-quality.py` の29件が通過し、統合時に改行差が出ていた2件を再確認した。公開教材とアプリに変更なし。次の作業は `main` から開始できる。
 
 ### 受入確認
 
