@@ -80,7 +80,7 @@ with sync_playwright() as p:
     first.locator('#result-heading').wait_for()
     practice=take(first,'practice',2)
     first.locator('.finish-actions .secondary').click()
-    first.locator('.home-assessments [data-view=mocks]').click()
+    first.locator('.sidebar [data-view=topics]').click();first.locator('.problem-tools [data-view=mocks]').click()
     first.locator('[data-mock-set=ap-mock-a] [data-action=start-mock]').click()
     first.get_by_text('模試 A 1 / 80問',exact=True).wait_for()
     mock=take(first,'mock-start',1)
@@ -121,7 +121,7 @@ with sync_playwright() as p:
     assert answer['up']<mock['up']/100 and extra['queries']==6
     assert mock['up']+practice['up']+extra['up']<=restored['down']<mock['up']+practice['up']+extra['up']+1024
     assert len(state(second)['state']['attempts'])==1
-    second.locator('.home-assessments [data-view=mocks]').click()
+    second.locator('.sidebar [data-view=topics]').click();second.locator('.problem-tools [data-view=mocks]').click()
     second.locator('[data-mock-set=ap-mock-a]').get_by_role('button',name='続きから',exact=True).click()
     second.get_by_text('模試 A 2 / 80問',exact=True).wait_for()
     assert not errors,errors

@@ -7,7 +7,7 @@ async function workerReady(){
  const ok=await new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(false);},800);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.offlineProtocol===1);};worker?.postMessage({type:'OFFLINE_READY'},[channel.port2]);});
  if(!ok)throw Error('先に設定の「更新して再読み込み」でアプリを更新してください。');
 }
-export async function openOffline({content,qualification,partId,packId,rootURL,onChanged,getOnline=()=>navigator.onLine}){
+export async function openOffline({content,qualification,partId,examId,packId,rootURL,onChanged,getOnline=()=>navigator.onLine}){
  document.getElementById('offline-dialog')?.remove();const d=document.createElement('dialog');d.id='offline-dialog';d.className='offline-dialog';d.setAttribute('aria-labelledby','offline-title');document.body.append(d);
  let controller,busy=false,model,groups=[],selected=new Set(),statuses=new Map();
  d.innerHTML='<div class="dialog-head"><h2 id="offline-title">オフライン教材</h2><button class="button secondary" data-offline-close>閉じる</button></div><p role="status">教材と保存状況を確認しています…</p>';d.showModal();
@@ -53,13 +53,15 @@ export async function openOffline({content,qualification,partId,packId,rootURL,o
  try{
   if(!globalThis.caches||!navigator.serviceWorker)throw Error('このブラウザでは教材を保存できません。');
   const inventory=await content.loadOffline();if(inventory.qualificationId!==qualification.id)throw Error('教材の資格が一致しません。');
-  const ids=packId?new Set(qualification.cases?.index?.filter(item=>item.packId===packId).map(item=>item.caseId)):null;
-  groups=inventory.groups.filter(g=>g.examPartId===partId&&(!packId||g.id==='pack-'+packId+'-'+partId||(g.unit==='cases'&&g.itemIds.some(id=>ids.has(id)))));
-  if(packId&&!groups.length)throw Error('この試験回に保存できる教材はありません。');
+  const exam=qualification.examSessions?.find(e=>e.examPartId===partId&&e.id===examId);
+  const ids=new Set(exam?.items.map(i=>i.id));
+  groups=inventory.groups.filter(g=>g.examPartId===partId&&(examId?
+   g.unit!=='cards'&&g.itemIds.some(id=>ids.has(id)):!packId||g.id==='pack-'+packId+'-'+partId));
+  if(packId&&!groups.length)throw Error('保存できる教材はありません。');
   model=createOfflineStore({rootURL,inventory});statuses=await model.scan();
   if(packId)selected=new Set(groups.filter(g=>!statuses.get(g.id).saved).map(g=>g.id));
   if(!d.open)return;
-  d.innerHTML=`<div class="dialog-head"><h2 id="offline-title">オフライン教材</h2><button class="button secondary" data-offline-close>閉じる</button></div>${!packId&&groups.length?'<button class="button secondary" data-offline-select="all">未保存の教材をまとめて選ぶ</button>':''}<details class="offline-selection" ${packId?'open':''}><summary>${packId?'この試験回の教材':'教材を選ぶ・保存状況を見る'}</summary><div class="offline-list">${groups.map(g=>`<section class="offline-row" data-offline-row="${esc(g.id)}"><label><input type="checkbox" data-offline-group="${esc(g.id)}" ${selected.has(g.id)?'checked':''}><span><strong>${esc(g.label)}</strong><span class="small">${g.count}${g.unit==='cases'?'大問':g.unit==='cards'?'枚':'問'}</span><span class="badge offline-status"></span></span></label><details class="offline-group-details"><summary>容量・管理</summary><p class="small">教材の容量：<span class="offline-size"></span></p><button class="button quiet" data-offline-remove="${esc(g.id)}" hidden>端末から削除</button></details></section>`).join('')}</div></details><p id="offline-total"></p><progress hidden max="1" value="0" aria-label="教材の保存進捗"></progress><p id="offline-message" role="status" aria-live="polite"></p><div class="button-row"><button class="button primary" data-offline-save>選んだ教材を保存</button><button class="button secondary" data-offline-cancel hidden>保存を中止</button></div>`;
+  d.innerHTML=`<div class="dialog-head"><h2 id="offline-title">オフライン教材</h2><button class="button secondary" data-offline-close>閉じる</button></div>${!packId&&groups.length?'<button class="button secondary" data-offline-select="all">未保存の教材をまとめて選ぶ</button>':''}<details class="offline-selection" ${packId?'open':''}><summary>${examId?'この試験回の教材':packId?'選択した教材':'教材を選ぶ・保存状況を見る'}</summary><div class="offline-list">${groups.map(g=>`<section class="offline-row" data-offline-row="${esc(g.id)}"><label><input type="checkbox" data-offline-group="${esc(g.id)}" ${selected.has(g.id)?'checked':''}><span><strong>${esc(g.label)}</strong><span class="small">${g.count}${g.unit==='cases'?'大問':g.unit==='cards'?'枚':'問'}</span><span class="badge offline-status"></span></span></label><details class="offline-group-details"><summary>容量・管理</summary><p class="small">教材の容量：<span class="offline-size"></span></p><button class="button quiet" data-offline-remove="${esc(g.id)}" hidden>端末から削除</button></details></section>`).join('')}</div></details><p id="offline-total"></p><progress hidden max="1" value="0" aria-label="教材の保存進捗"></progress><p id="offline-message" role="status" aria-live="polite"></p><div class="button-row"><button class="button primary" data-offline-save>選んだ教材を保存</button><button class="button secondary" data-offline-cancel hidden>保存を中止</button></div>`;
   d.addEventListener('change',e=>{const id=e.target.dataset.offlineGroup;if(id){e.target.checked?selected.add(id):selected.delete(id);controls();}});
   d.addEventListener('click',async e=>{
    const el=e.target.closest('[data-offline-save],[data-offline-cancel],[data-offline-select],[data-offline-remove]');if(!el)return;

@@ -23,6 +23,7 @@ for(const id of ['ap','fp2'])test(`${id}: explicit case catalog covers current s
  const scope={examPartId:q.examParts.find(p=>p.unit==='cases').id,topicId:null,topicIds:[],packId:catalog.entries[0].packId,order:'number',sessionId:'fixture'};
  assert.equal(validCaseScope({...scope,returnView:'planning'},q,catalog.entries),true);
  assert.equal(validCaseScope({...scope,returnView:'materials'},q,catalog.entries),false);
+ assert.equal(validCaseScope({...scope,packId:null,order:'recommended',returnView:'materials'},q,catalog.entries),true);
  assert.equal(validCaseScope(scope,q,catalog.entries),true);assert.equal(validCaseScope({...scope,order:'random'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,examPartId:'objective'},q,catalog.entries),false);
  assert.equal(validCaseScope({...scope,topicIds:['unknown']},q,catalog.entries),false);

@@ -142,6 +142,12 @@ service cloud.firestore {
      : request.resource.data.payload == resource.data.payload));
    allow delete: if false;
   }
+  function validExamScope(s,mid) {
+   return s is map && s.keys().hasOnly(['examId','order','itemIds'])
+    && s.examId is string && s.examId.matches('[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}')
+    && s.order in ['number','recommended'] && s.itemIds is list
+    && s.itemIds.size() <= 10000 && mid in s.itemIds && s.itemIds.toSet().size() == s.itemIds.size();
+  }
   function validLearning(p, kind, id) {
    return kind in ['desk','deferred']
     ? p.keys().hasOnly(['questionId','value']) && p.questionId is string && p.questionId.matches('[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}') && p.value is bool && id == kind + '--' + p.questionId
@@ -149,7 +155,8 @@ service cloud.firestore {
      && p.attemptId is string && p.attemptId.matches('[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}')
      && p.questionId is string && p.questionId.matches('[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}')
      && id == 'context--' + p.attemptId && p.entryMode in ['all','paperless','desk']
-     && p.scope is map && p.scope.keys().hasOnly(['intent','topicId','topicIds','examPartId','examPartIds','paperMode','returnView','returnRunId'])
+     && p.scope is map && p.scope.keys().hasOnly(['intent','topicId','topicIds','examPartId','examPartIds','paperMode','returnView','returnRunId','examScope'])
+     && (!('examScope' in p.scope) || p.scope.intent == 'normal' && p.scope.examPartId is string && validExamScope(p.scope.examScope,p.questionId))
      && p.scope.intent in ['normal','topic','review','direct'] && p.scope.paperMode == p.entryMode
      && (p.scope.topicId == null || p.scope.topicId is string && p.scope.topicId.size() <= 100)
      && (p.scope.examPartId == null || p.scope.examPartId is string && p.scope.examPartId.size() <= 100)
@@ -223,8 +230,9 @@ service cloud.firestore {
   // Responses and evaluations are separate so batched offline updates can add
   // several fields while freezing every previously submitted answer and rating.
   function validCase(p,id,qualificationId) {
-   return p.keys().hasOnly(['format','version','kind','id','qualificationId','examPartId','caseId','caseVersion','material','mode','responses','evaluations','assistance','progress','startedAt','updatedAt','completedAt'])
+   return p.keys().hasOnly(['format','version','kind','id','qualificationId','examPartId','caseId','caseVersion','material','mode','examScope','responses','evaluations','assistance','progress','startedAt','updatedAt','completedAt'])
     && p.format == 'hitomon-learning-record' && p.version == 2 && p.kind == 'case' && p.id == id && id.matches('case--[a-zA-Z0-9_-]{1,90}') && p.qualificationId == qualificationId && p.examPartId is string && p.examPartId.matches('[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}')
+    && (!('examScope' in p) || validExamScope(p.examScope,p.caseId))
     && p.caseId is string && p.caseVersion is int && p.caseVersion > 0 && p.mode in ['learning','exam']
     && p.material is map && p.material.status == 'reviewed' && p.material.id == p.caseId && p.material.version == p.caseVersion && p.material.qualificationId == qualificationId && p.material.examPartId == p.examPartId
     && p.material.body is string && p.material.body.size() <= 200000 && p.material.items is list && p.material.items.size() > 0 && p.material.items.size() <= 30

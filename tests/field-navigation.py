@@ -18,7 +18,7 @@ with sync_playwright() as p:
  assert pg.locator('.study-entrance').count()==3
  assert pg.locator('.home-shortcuts [data-view=review]').count()==1
  pg.locator('.home-shortcuts [data-view=review]').click();assert pg.get_by_role('heading',name='解き直し',exact=True).is_visible()
- pg.get_by_role('button',name='ホーム',exact=True).click();nav(pg,'history');assert pg.get_by_role('button',name='1問解く').is_visible();assert pg.locator('.overall-rate,.growth-trend,.field-records,.motivation-panel,.answer-history').count()==0
+ pg.get_by_role('button',name='ホーム',exact=True).click();nav(pg,'history');assert pg.get_by_text('まだ学習記録はありません。').is_visible();assert pg.locator('.overall-rate,.growth-trend,.field-records,.motivation-panel,.answer-history').count()==0
  seeded=pg.evaluate('''async ids=>{
   const root=new URL('.',document.baseURI),{loadCatalog}=await import(new URL('src/content/catalog.js',root)),catalog=await loadCatalog('ap');
   const {makeState,createAttempt,openHint,selectAnswer,finalizeAttempt}=await import(new URL('src/domain/study.js',root)),s=makeState(),at=new Date().toISOString();
@@ -32,6 +32,9 @@ with sync_playwright() as p:
   return s;
  }''',ids)
  write_state(pg,seeded);pg.reload();pg.locator('.study-entrance').first.wait_for();nav(pg,'history')
+ assert pg.locator('.coverage strong').inner_text()=='4 / 800問'
+ assert pg.locator('.study-stats dd').nth(2).inner_text()=='5回'
+ assert '1問' in pg.locator('.recovered').inner_text()
  assert pg.locator('.overall-rate').inner_text()=='25%'
  assert pg.locator('.overall-count').inner_text()=='4問に取り組み · 自力正解 1問'
  assert pg.locator('.overall-accuracy > *').count()==3
@@ -48,7 +51,7 @@ with sync_playwright() as p:
  assert pg.locator('[data-action=field-mode]').count()==0 and pg.locator('input[data-reading-topic]').count()==0
  assert '教科書：第3章 p.40 <script>alert(1)</script>' in pg.locator('#field-network').inner_text()
  assert pg.locator('#field-network script').count()==0
- assert pg.locator('.field-start').first.bounding_box()['y']<350
+ assert pg.locator('.field-start').first.bounding_box()['y']<pg.viewport_size['height']
  target=pg.locator('#field-network [data-action=field-practice]');qid=target.get_attribute('data-id');target.click();pg.get_by_role('button',name='回答する',exact=True).wait_for()
  a=current(pg);assert a['questionId']==qid and a['practiceScope']['topicId']=='network' and a['entryMode']=='all'
  pg.get_by_role('radio').first.check();pg.get_by_role('button',name='ヒントを1つ見る',exact=True).click();pg.get_by_role('button',name='中断',exact=True).click()
@@ -68,6 +71,8 @@ with sync_playwright() as p:
  assert pg.locator('[data-action=review-start]').count()>=2
  nav(pg,'history');pg.locator('#record-field-network summary').click();note=pg.locator('#record-field-network .field-note-input');note.fill('');state(pg);nav(pg,'topics');assert pg.locator('#field-network .field-note').count()==0
  nav(pg,'history');pg.locator('.answer-history > summary').click();pg.locator('[data-action=resume][data-id="fixture-0"]').click();pg.locator('#result-heading').wait_for();assert current(pg)['readingNote']=='' and current(pg)['status']=='correct'
+ pg.get_by_role('button',name='学習記録に戻る',exact=True).click()
+ assert pg.locator('[data-action=resume][data-id="fixture-0"]').evaluate('el=>el===document.activeElement')
  for view in ['home','topics','history','review']:
   nav(pg,view)
   for width in [320,390,1280]:

@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from material_contracts import validate_legal, validate_source_hashes
 from written_content import compile_cases
+from exam_sessions import compile_exam_sessions
 from case_explanations import compile_case_explanations
 from offline_content import compile_offline
 ROOT = Path(__file__).resolve().parents[1]
@@ -411,6 +412,7 @@ def compile_qualification(root, id):
         validate_reviews(raw,json.loads(review_path.read_text()),questions if config.get('adapter') != 'ipa-ap' else None,root)
     validate_questions(questions, config, root)
     directory = root / 'data' / 'qualifications' / id
+    require(type(config.get('searchBySource', False)) is bool, 'Invalid source search flag')
     grouped = defaultdict(list)
     for q in questions:
         grouped[q['packId']].append(q)
@@ -443,9 +445,15 @@ def compile_qualification(root, id):
     require(questions or cases and cases['count'], f'Empty qualification: {id}')
     targets=[]
     case_counts=defaultdict(int)
-    if cases:
-        for case in json.loads((directory / cases['url']).read_text())['cases']:
-            case_counts[case['examPartId']]+=1
+    case_rows = json.loads((directory / cases['url']).read_text())['cases'] if cases else []
+    for case in case_rows:
+        case_counts[case['examPartId']]+=1
+    sessions = root / 'content' / id / 'exam-sessions.json'
+    # An explicit empty list distinguishes a subject without exams from a
+    # cached manifest that predates the exam index.
+    manifest['examSessions'] = compile_exam_sessions(
+        json.loads(sessions.read_text()) if sessions.is_file() else [],
+        questions, case_rows, (cases or {}).get('index', []))
     for part in config['examParts']:
         if not part['practiceAvailable']:
             continue

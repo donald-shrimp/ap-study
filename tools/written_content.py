@@ -62,17 +62,21 @@ def compile_cases(root,config,directory,hashed_json):
             assert topic_ids.isdisjoint(topic['id'] for topic in config['topics'])
             assert {e.get('caseTopicId') for e in entries}==topic_ids, 'Case topics must cover all catalog entries'
             result['topics']=topics
-        entry_keys={'caseId','packId','packLabel','number'}
+        entry_keys={'caseId','number'}
         optional_keys={'referenceTargets'} | ({'caseTopicId'} if topic_ids else set())
         for e in entries:
-            assert entry_keys<=set(e)<=(entry_keys|optional_keys) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,99}',e['packId'])
-            assert isinstance(e['packLabel'],str) and 0<len(e['packLabel'])<=200 and type(e['number']) is int and e['number']>0
+            assert entry_keys<=set(e)<=(entry_keys|optional_keys|{'packId','packLabel'})
+            assert ('packId' in e)==('packLabel' in e)
+            assert 'packId' not in e or re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,99}',e['packId'])
+            assert 'packLabel' not in e or isinstance(e['packLabel'],str) and 0<len(e['packLabel'])<=200
+            assert type(e['number']) is int and e['number']>0
             c=known[e['caseId']];refs=c.get('bodyRefs',{});targets=e.get('referenceTargets',{})
             assert isinstance(targets,dict) and len(targets)<=len(refs),'Invalid image reference targets'
             for source,target in targets.items():
                 assert isinstance(target,str) and source in refs and target in refs and source!=target,'Unknown image reference'
                 assert any(f['caption'].strip()==(refs[target].get('text') or refs[target].get('anchor') or '').strip() for f in c.get('bodyFigures',[])),'Reference target is not a figure'
                 assert set(refs[source].get('sourcePages',[])) & set(refs[target].get('sourcePages',[])),'Image reference pages disagree'
+            if 'packId' not in e:continue
             key=(known[e['caseId']]['examPartId'],e['packId']);assert packs.setdefault(key,e['packLabel'])==e['packLabel']
             position=(*key,e['number']);assert position not in numbers;numbers.add(position)
         result['index']=entries

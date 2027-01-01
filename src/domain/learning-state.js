@@ -1,3 +1,4 @@
+import {validExamScope} from './exam-sessions.js';
 import {canUseQuestion} from './content-policy.js';
 // Mutable preferences and resumption metadata stay outside immutable answers.
 const identifier=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(v);
@@ -10,7 +11,8 @@ function checkLearning(kind,p){
  }else if(kind==='context'){
   if(!only(p,['attemptId','questionId','entryMode','scope'])||!identifier(p.attemptId)||!identifier(p.questionId)||!learningModes.includes(p.entryMode))fail();
   const s=p.scope;
-  if(!only(s,['intent','topicId','topicIds','examPartId','examPartIds','paperMode','returnView','returnRunId'])||!['normal','topic','review','direct'].includes(s.intent)||s.paperMode!==p.entryMode)fail();
+  if(!only(s,['intent','topicId','topicIds','examPartId','examPartIds','paperMode','returnView','returnRunId','examScope'])||!['normal','topic','review','direct'].includes(s.intent)||s.paperMode!==p.entryMode)fail();
+  if(s.examScope!==undefined&&(!validExamScope(s.examScope,p.questionId)||s.intent!=='normal'||!s.examPartId))fail();
   for(const k of ['topicId','examPartId','returnRunId'])if(s[k]!==null&&!identifier(s[k]))fail();
   for(const k of ['topicIds','examPartIds'])if(!Array.isArray(s[k])||s[k].length>100||new Set(s[k]).size!==s[k].length||!s[k].every(identifier))fail();
   if(!['home','topics','review','history','materials','flashcards','study','diagnostic','diagnostics','planning'].includes(s.returnView))fail();
@@ -24,7 +26,7 @@ export function learningId(kind,p){checkLearning(kind,p);return `${kind}--${kind
 export function contextPayload(a){
  const s=a.practiceScope;if(!s||a.diagnosticRunId||!canUseQuestion(a.questionSnapshot,'practice'))return null;
  const entryMode=a.entryMode||s.paperMode||'all';
- return validateLearning('context',{attemptId:a.id,questionId:a.questionId,entryMode,scope:{intent:s.intent||'normal',topicId:s.topicId||null,topicIds:s.topicIds||[],examPartId:s.examPartId||null,examPartIds:s.examPartIds||[],paperMode:entryMode,returnView:s.returnView||'home',returnRunId:s.returnRunId||null}});
+ return validateLearning('context',{attemptId:a.id,questionId:a.questionId,entryMode,scope:{...(s.examScope?{examScope:s.examScope}:{}),intent:s.intent||'normal',topicId:s.topicId||null,topicIds:s.topicIds||[],examPartId:s.examPartId||null,examPartIds:s.examPartIds||[],paperMode:entryMode,returnView:s.returnView||'home',returnRunId:s.returnRunId||null}});
 }
 export function qualificationScopeCheck(qualification){
  if(!qualification)return ()=>true;
@@ -46,7 +48,7 @@ export function contextMatchesQuestion(p,q,qualification){
 const sameList=(a,b)=>Array.isArray(a)&&a.length===b.length&&b.every((v,i)=>a[i]===v);
 function sameScope(a,b){
  return a&&Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>
-  Array.isArray(b[k])?sameList(a[k],b[k]):a[k]===b[k]);
+  k==='examScope'?sameScope(a[k],b[k]):Array.isArray(b[k])?sameList(a[k],b[k]):a[k]===b[k]);
 }
 export function applyLearning(state,documents,qualification=null,changedAttempts=null){
  const inScope=qualificationScopeCheck(qualification);

@@ -19,11 +19,17 @@ export function planScope(phase, examPartId, from) {
   return {examPartId, topicIds:[...phase.focusTopicIds], ...(from==='planning'?{returnView:from}:{})};
 }
 
+export function isDailyReview(scope){
+  return scope?.intent==='review'&&scope.returnView==='home'&&!scope.topicId;
+}
+
 // Finishing a scoped activity returns to its list. Pausing uses sessionRoute.
 export function resultDestination(scope) {
   if (scope?.intent==='direct') return {view:'direct',source:scope.returnView};
+  if (isDailyReview(scope)) return {view:'home'};
   if (scope?.intent==='review') return {view:'review',topicId:scope.topicId,examPartId:scope.examPartId};
   if (scope?.returnView==='planning') return {view:'planning'};
+  if (scope?.examScope) return {view:'pack',packId:scope.examScope.examId};
   if (scope?.packId) return {view:'pack',packId:scope.packId};
   if (scope?.topicId) return {view:'topics'};
   return {view:'home'};
@@ -35,7 +41,7 @@ export function practiceScope(session, {qualification,partId}) {
       (session.examPartIds?.length && !session.examPartIds.includes(partId))) {
     throw Error('この科目の学習範囲ではありません。');
   }
-  return {topicId, topicIds:[...(session.topicIds||[])], examPartId:partId, examPartIds:[]};
+  return {...(session.examScope?{examScope:structuredClone(session.examScope)}:{}),topicId, topicIds:[...(session.topicIds||[])], examPartId:partId, examPartIds:[]};
 }
 
 export function practiceContext(session, target) {
@@ -76,7 +82,7 @@ function belongsToTarget(attempt,{qualification,partId}) {
 }
 
 function sameQueue(previous, current, id) {
-  if (!previous?.attemptIds.includes(id)) return false;
+  if (previous?.examScope?.examId!==current.examScope?.examId||!previous?.attemptIds.includes(id)) return false;
   return ['intent','topicId','examPartId','paperMode','returnView','returnRunId']
     .every(key=>(previous[key]??null)===(current[key]??null)) &&
     ['topicIds','examPartIds'].every(key=>{
@@ -118,4 +124,10 @@ export function directDestination(session,attempts,target) {
   const prior=session.returnSession;
   const paperMode=attemptEntryMode(origin,prior);
   return {view,origin,session:resumePractice({...target,paperMode},origin,prior)};
+}
+
+export function activeTab(view,{record=false}={}){
+ if(record||view==='history')return 'history';
+ if(['home','study','planning','reflection'].includes(view))return 'home';
+ return 'topics';
 }

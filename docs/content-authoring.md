@@ -86,9 +86,27 @@ content/<資格ID>/
 
 ケースを扱う場合だけ `caseSource`・`caseReviewSource` を設定し、対象科目を `unit: cases` とする。選択問題は `questionSource`・`questionReviewSource` で参照する。新設する資格は `requiresReviewedContent: true` として、確認済み解説と確認台帳を公開条件にする。法令の時点を持つ資格は `requiresLegalContext` と [法令情報の契約](../schemas/legal-context.v1.json)も定める。
 
+3タブの名称・画面順は全資格で共通。単問は `questionAttempts`、大問は `cases` を使い、大問を「問」と数える場合などは `caseLabel` と `countLabel` を科目に設定する。診断・模試の設定と保存済みの受験結果は別々に扱う。既存の形式を追加するときは画面に資格名による分岐を作らず、ローカルサーバーで `python -X utf8 tests/study-tabs.py` を実行し、生成した学習対象ごとの開始・選択・記録を確認する。
+
 **土台だけの資格は本番の `content/qualifications.json` へ登録しない。** 公開教材がある科目だけを選択画面へ出す。空の配列や合成テストを公開問題として埋めない。必要な確認は一時ディレクトリの合成教材で行い、内容承認の記録と区別する。
 
 既存エンジンで表現できれば資格別の画面や採点処理を増やさない。新しい形式が必要なら、生成・表示・採点／自己評価・保存再開・同期とRules・バックアップ・AI質問・オフラインまで同じ契約で扱えるようにする。機能が未提供なら入口も作らない。
+
+#### 試験回と収録元の登録
+
+実施回・公表回を指定して演習できる教材では、[応用情報の例](../content/ap/exam-sessions.json)のように `content/<資格ID>/exam-sessions.json` を追加する。指定がない教材や科目では入口を表示しない。章、配信ファイル、参考書の版、独自模試には試験回を付けない。大問カタログは `packId` と `packLabel` を対で省略できる。
+
+```json
+[
+  {"examPartId":"objective","id":"spring","label":"春期","kind":"held","order":2,"packs":["part1","part2"]},
+  {"examPartId":"objective","id":"previous","label":"前回公表分","kind":"published","order":1,"partial":true,"items":[{"id":"q7","number":7},{"id":"q8a","number":"8-1","order":8}]}
+]
+```
+
+- 科目内で安定した `id`、表示名、区分（`held` 実施、`published` 公表）、新しいほど大きい並び順を与える。表示名とIDから日付を推測しない。
+- `packs` には回に含める配信単位を指定する。指定科目にある通常演習対象を原本の番号順に展開する。一部だけ選ぶ場合は `items` に問題IDと表示番号を指定し、枝番には数値の掲載順も与える。回の一部だけを収録するときは `partial` を付ける。未登録の問題は通常の検索・分野で扱う。
+- 同じ問題の二重登録、科目違い、未定義の参照、掲載順の衝突を生成時に検査する。1回の上限は1万件。`python -X utf8 tools/build-content.py` で生成し、`python -X utf8 tests/exam-content.py` で確認する。実教材の予定回数を変更するときは確認値も更新する。
+- 通常問題で配信単位の名称を収録元として検索に使う場合は `qualification.json` に `"searchBySource": true` を指定する。試験回とは独立した設定。
 
 ### 1-5. 土台の完了条件と作問への引き渡し
 

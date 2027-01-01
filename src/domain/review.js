@@ -3,6 +3,13 @@ import {canUseQuestion} from './content-policy.js';
 import {now} from '../utils.js';
 import {dateInZone,addDays} from './planning.js';
 const intervals=[3,7,21,45,90,180],spread=[1,2,4,9,18,30];
+// Same-day retries cannot advance spacing. Spread cohorts deterministically.
+function intervalDays(id,day,streak){
+ if(!streak)return 1;
+ const stage=Math.min(streak-1,intervals.length-1);
+ let hash=2166136261;for(const c of `${id}:${day}:${stage}`)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+ return intervals[stage]+(hash>>>0)%(2*spread[stage]+1)-spread[stage];
+}
 export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
  const groups=new Map(),questionById=new Map(),stats=new Map(),prior=new Map();
  // An older answer can arrive after a newer one. Replay just the affected
@@ -21,10 +28,12 @@ export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
   for(const id of dirty){
    const group=groups.get(id);
    if(!group.size){groups.delete(id);stats.delete(id);continue;}
-   const successes=new Set();let previous,lastDay,blockedDay,days=0;
+   const successes=new Set();let previous,lastDay,blockedDay,days=0,reviewed=false;
    for(const a of [...group.values()].sort((a,b)=>Date.parse(a.completedAt)-Date.parse(b.completedAt)||a.id.localeCompare(b.id))){
     prior.set(a.id,previous);previous=a;
     const day=dateInZone(a.completedAt,timeZone);
+    // Check the schedule before the first answer of this day replaced it.
+    if(lastDay&&day!==lastDay)reviewed=day>=addDays(lastDay,intervalDays(id,lastDay,days));
     if(a.status!=='correct'||a.confidence){days=0;blockedDay=day;}
     else{
      successes.add(day);
@@ -32,7 +41,7 @@ export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
     }
     lastDay=day;
    }
-   stats.set(id,{latest:previous,days,lastDay,successes:successes.size});
+   stats.set(id,{latest:previous,days,lastDay,successes:successes.size,reviewed});
   }
  }
  update(attempts);
@@ -41,14 +50,10 @@ export function createProgress(attempts,{timeZone='Asia/Tokyo'}={}) {
  function reviewInfo(q, today=now()) {
   const a=latest(q.id);if(!a)return null;
   const needs=a.status!=='correct'||a.confidence;
-  const {successes,days:streak,lastDay:completedDay}=stats.get(q.id);
-  // Distinct successful days since the last lapse. Same-day retries cannot
-  // advance spacing; the hash spreads cohorts without changing on reload/sync.
-  const stage=Math.min(Math.max(streak-1,0),intervals.length-1);
-  let hash=2166136261;for(const c of `${q.id}:${completedDay}:${stage}`)hash=Math.imul(hash^c.charCodeAt(0),16777619);
-  const days=needs||!streak?1:intervals[stage]+(hash>>>0)%(2*spread[stage]+1)-spread[stage];
+  const {successes,days:streak,lastDay:completedDay,reviewed}=stats.get(q.id);
+  const days=intervalDays(q.id,completedDay,streak),date=dateInZone(today,timeZone);
   const dueDate=addDays(completedDay,days),due=new Date(dueDate+'T00:00:00Z');
-  return {a,successes,streak,intervalDays:days,needs,due,dueDate,timeZone,isDue:dateInZone(today,timeZone)>=dueDate};
+  return {a,successes,streak,intervalDays:days,needs,due,dueDate,timeZone,isDue:date>=dueDate,reviewedToday:reviewed&&date===completedDay};
  }
  function improvement(a) {
   const previous=previousAttempt(a);if(!previous)return null;

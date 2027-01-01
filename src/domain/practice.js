@@ -1,3 +1,4 @@
+import {examOrder} from './exam-sessions.js';
 import {canUseQuestion} from './content-policy.js';
 import {complete} from './study.js';
 import {examPartsFor} from './planning.js';
@@ -5,6 +6,7 @@ import {studyQueue,queueEntry} from './study-queue.js';
 export function practicePool({qualification,questions,scope={},available=()=>true,practiceAllowed=()=>true}){
  const parts=new Set(examPartsFor(qualification).filter(p=>p.practiceAvailable).map(p=>p.id));
  const defaultExamPartId=qualification.defaultExamPartId||'objective';
+ if(scope.examScope)scope={...scope,examScope:{...scope.examScope,itemIds:examOrder(qualification,scope.examPartId,scope.examScope)}};
  return studyQueue(questions,{
   scope,defaultExamPartId,available,
   allowed:q=>canUseQuestion(q,'practice')&&(!q.qualificationId||q.qualificationId===qualification.id)
@@ -15,6 +17,7 @@ const hash=text=>{let n=2166136261;for(const c of text)n=Math.imul(n^c.charCodeA
 // Recommendations are separate from explicit restrictions. Identical inputs
 // select the same candidate, both at entry and at the next question.
 export function selectPractice({qualification,questions,attempts=[],reviewInfo,scope={},available=()=>true,practiceAllowed=()=>true,excludedQuestionIds=[],visitedQuestionIds=[],intent='normal'}){
+ if(scope.examScope)scope={...scope,order:scope.examScope.order};
  const pool=practicePool({qualification,questions,scope,available,practiceAllowed});
  const rows=attempts.filter(a=>(!a.qualificationId||a.qualificationId===qualification.id)&&!a.diagnosticRunId&&canUseQuestion(a.questionSnapshot,'practice'));
  const continued=new Set(rows.map(a=>a.continuationOf).filter(Boolean));

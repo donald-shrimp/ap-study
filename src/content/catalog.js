@@ -90,7 +90,8 @@ export async function loadCatalog(requestedId,{preferredId=null,choose=false,req
   let manifest = loaded.value;
   // The listing and each manifest refresh independently; either may be one
   // publication behind. A cached manifest must not reject a newly added part.
-  if(manifest.id===entry.id&&resolveStudyTarget(manifest,{requestedPartId})===null){
+  if(manifest.id===entry.id&&(resolveStudyTarget(manifest,{requestedPartId})===null||
+     !Array.isArray(manifest.examSessions))){
     loaded=await readJSON(manifestURL,undefined,{refresh:true});manifest=loaded.value;
   }
   // Old mutable manifests may predate catalog metadata. Keep the offline fallback.

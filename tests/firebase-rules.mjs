@@ -106,6 +106,10 @@ test('再開範囲は回答とは別に保存し、不正な入口・戻り先�
  await assertSucceeds(setDoc(ref,resourceEnvelope('context',p)));
  for(const bad of [{...p,entryMode:'paperless'},{...p,answer:3},{...p,scope:{...p.scope,returnView:'unsafe'}},{...p,scope:{...p.scope,extra:true}}])await assertFails(setDoc(ref,resourceEnvelope('context',bad,2)));
  // New kinds cannot enter the old resources stream consumed by older PWAs.
+ const examScope={examId:'spring',order:'number',itemIds:['q','q2']};
+ const exercise={...p,scope:{...p.scope,intent:'normal',topicId:null,returnView:'home',examScope}};
+ await assertFails(setDoc(ref,resourceEnvelope('context',{...exercise,scope:{...exercise.scope,examScope:{...examScope,itemIds:['q2']}}},2)));
+ await assertSucceeds(setDoc(ref,resourceEnvelope('context',exercise,2)));
  await assertFails(setDoc(doc(db,resourcePath('scope','context--a')),resourceEnvelope('context',p)));
 });
 
@@ -248,6 +252,11 @@ test('Bの部分回答・自己評価・完了は本人のみ保存し、確定�
  const fake=structuredClone(r);fake.evaluations[first.key].outcome='correct';await assertFails(setDoc(ref,resourceEnvelope('case',fake,rev)));
  for(const slot of slots.slice(1)){submitCaseField(r,slot.key,undefined,{skip:true});await assertSucceeds(save());viewCaseAnswer(r,slot.key);await assertSucceeds(save());if(!r.evaluations[slot.key]){rateCaseField(r,slot.key,'notYet');await assertSucceeds(save());}}
  assert.equal(r.progress.status,'completed');const rewritten=structuredClone(r);rewritten.evaluations[first.key].outcome='meets';await assertFails(setDoc(ref,resourceEnvelope('case',rewritten,rev)));for(const client of [env.authenticatedContext('other').firestore(),env.unauthenticatedContext().firestore()])await assertFails(getDoc(doc(client,casePath(uid,r.id))));await assertFails(deleteDoc(ref));
+ const scoped=createCaseRun(pilot),scopedRef=doc(db,casePath(uid,scoped.id));
+ scoped.examScope={examId:'spring',order:'number',itemIds:[pilot.id]};
+ await assertSucceeds(setDoc(scopedRef,resourceEnvelope('case',scoped)));
+ scoped.examScope.order='invalid';
+ await assertFails(setDoc(doc(db,casePath(uid,'case--invalid')),resourceEnvelope('case',{...scoped,id:'case--invalid'})));
  const clone=structuredClone(r);clone.id='case--imported';await assertSucceeds(setDoc(doc(db,casePath(uid,clone.id)),resourceEnvelope('case',clone)));
 });
 test('上限20欄の合成大問バックアップもRulesの処理量内で取り込める',async()=>{

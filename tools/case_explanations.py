@@ -71,7 +71,7 @@ def compile_case_explanations(root, config, case_bank, directory, hashed_json):
     sources = {c['id']: (c, c.get('draftDirectory', batch['directory'])) for batch in batches for c in batch['cases']}
     require(len(sources) == sum(len(b['cases']) for b in batches), 'Duplicate explanation source')
     cases = {c['id']: c for c in json.loads((directory / case_bank['url']).read_text(encoding='utf-8'))['cases']}
-    packs = {e['caseId']: e['packId'] for e in case_bank['index']}
+    packs = {e['caseId']: e['packId'] for e in case_bank['index'] if 'packId' in e}
     grouped = defaultdict(list)
     selected = set()
     for entry in plan['cases']:

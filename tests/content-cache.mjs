@@ -21,6 +21,20 @@ async function fixture(t){
  const fpBody=JSON.stringify(fpIndex);fp.index.sha256=digest(fpBody);overrides.set(fpIndexURL,fpBody);overrides.set(fpURL,JSON.stringify(fp));
  return {saved,cache,overrides,calls,manifest,indexURL,fpManifest:fp};
 }
+test('旧版の索引を初回に更新し、試験回なしを示す空配列は再取得しない',async t=>{
+ const f=await fixture(t),old=structuredClone(f.manifest);
+ delete old.examSessions;
+ delete old.searchBySource;
+ f.overrides.set(manifestURL,options=>JSON.stringify(options.cache==='reload'?f.manifest:old));
+ const content=await loadCatalog('ab730');
+ assert.equal(content.manifest.searchBySource,true);
+ assert.deepEqual(content.manifest.examSessions,[]);
+ assert.equal(f.calls.filter(c=>c.key===manifestURL).length,2);
+ f.calls.length=0;
+ f.overrides.delete(manifestURL);
+ await loadCatalog('ab730');
+ assert.equal(f.calls.filter(c=>c.key===manifestURL).length,1);
+});
 test('SHAが一致する保存済み教材はfetchせず使い、資格manifestの更新経路を残す',async t=>{
  const f=await fixture(t);await loadCatalog('ab730');f.calls.length=0;
  const c=await loadCatalog('ab730');assert.equal(c.questions.length,174);assert(!f.calls.some(c=>c.key===f.indexURL));assert(f.calls.some(c=>c.key===manifestURL));
