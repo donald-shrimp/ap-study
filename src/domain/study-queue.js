@@ -4,17 +4,21 @@ function studyPool(items, {
 }={}) {
   const topics=scope.topicIds?.length ? scope.topicIds : scope.topicId ? [scope.topicId] : [];
   const parts=scope.examPartIds?.length ? scope.examPartIds : scope.examPartId ? [scope.examPartId] : [];
-  const seen=new Set(visited);
+  const seen=new Set(visited),eligible=scope.examScope?new Set(scope.examScope.itemIds):null;
   return items.filter(item =>
     (!parts.length || parts.includes(item.examPartId || defaultExamPartId)) &&
     (!topics.length || topics.includes(item.topicId) || topics.includes(item.caseTopicId)) &&
-    (!scope.packId || item.packId===scope.packId) &&
+    (!eligible||eligible.has(item.id)) && (!scope.packId || item.packId===scope.packId) &&
     !seen.has(item.id) && allowed(item) && available(item)
   );
 }
 
 export function studyQueue(items, options={}) {
   const pool=studyPool(items,options);
+  if (options.scope?.examScope?.order==='number') {
+    const position=new Map(options.scope.examScope.itemIds.map((id,i)=>[id,i]));
+    return pool.sort((a,b)=>position.get(a.id)-position.get(b.id));
+  }
   if (options.scope?.order==='number') {
     return pool.sort((a,b)=>(a.number??Infinity)-(b.number??Infinity)||a.id.localeCompare(b.id));
   }
@@ -59,7 +63,8 @@ export function validCaseScope(s,qualification,index=[]){
  const hasTopic=id=>qualification.topics.some(t=>t.id===id)||qualification.cases?.topics?.some(t=>t.id===id);
  const keys=['examPartId','topicId','topicIds','packId','order','sessionId','returnView'];
  if(!s||typeof s!=='object'||Array.isArray(s)||!Object.keys(s).every(k=>keys.includes(k)))return false;
- return (s.returnView===undefined||s.returnView==='planning')
+ return (s.returnView===undefined||s.returnView==='planning'||
+    s.returnView==='materials'&&s.packId===null&&s.order==='recommended'&&s.topicId===null&&s.topicIds?.length===0)
    &&qualification.examParts.some(p=>p.id===s.examPartId&&p.unit==='cases')
    &&['recommended','number'].includes(s.order)
    &&typeof s.sessionId==='string'&&/^[\w-]{1,100}$/.test(s.sessionId)

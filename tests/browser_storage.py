@@ -62,12 +62,8 @@ def nav(page, view):
         page.locator('.sidebar [data-view=topics]').click()
         page.get_by_role('button', name='問題を探す', exact=True).click()
     elif view == 'review':
-        page.locator('.sidebar [data-view=history]').click()
-        entry = page.locator('.record-tools [data-view=review]')
-        if not entry.count():
-            page.locator('.sidebar [data-view=home]').click()
-            entry = page.locator('.home-shortcuts [data-view=review]')
-        entry.click()
+        page.locator('.sidebar [data-view=topics]').click()
+        page.locator('.problem-tools [data-view=review]').click()
     else:
         page.locator(f'.sidebar [data-view={view}]').click()
 

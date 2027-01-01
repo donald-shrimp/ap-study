@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canStartDiagnostic} from '../src/domain/qualification-features.js';
+import {canStartDiagnostic,assessmentFeatures} from '../src/domain/qualification-features.js';
 import {createPlanningViews} from '../src/ui/planning.js';
 
 test('診断は明示設定と対応パートの独立30問が揃った資格だけで開始できる',()=>{
@@ -27,4 +27,15 @@ test('診断提供を止めても、保存済みの中断と結果への入口�
  assert.equal(views(ended).hasDiagnostics,true);
  assert.ok(views(ended).diagnosticsHTML().includes('結果を見る'));
  assert.ok(!views(ended).diagnosticsHTML().includes('data-action="start-diagnostic"'));
+});
+
+test('科目と受験状態で新規・中断・結果を分け、提供終了後も結果を残す',()=>{
+ const q={id:'new',defaultExamPartId:'x'};
+ const doc=(status,part='x',kind='mock',date='2026-09-01')=>({kind,payload:{qualificationId:q.id,id:status,status,completedAt:date,slots:[{attempt:{questionSnapshot:{examPartId:part}}}]}});
+ const records=[doc('in_progress'),doc('completed','y'),doc('ended_early'),doc('completed','x','mock','2026-10-01')];
+ const {mock,diagnostic}=assessmentFeatures(q,records,'x',true);
+ assert.equal(mock.resume,true);
+ assert.equal(mock.available,false);
+ assert.deepEqual(mock.results.map(r=>r.status),['completed','ended_early']);
+ assert.deepEqual(diagnostic,{available:true,resume:false,results:[]});
 });

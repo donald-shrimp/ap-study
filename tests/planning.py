@@ -31,7 +31,7 @@ with sync_playwright() as p:
     open_plan_ai(page);invalid={**example,'qualificationId':'other'};page.locator('#plan-json').fill(json.dumps(invalid));page.get_by_role('button',name='検証してプレビュー',exact=True).click();page.get_by_text('開いている資格と一致しません',exact=False).wait_for()
     assert next(r['payload'] for r in state(page)['documents'] if r['id']=='planning')==before
     page.get_by_text('JSON・フォーマット',exact=True).click();page.get_by_role('button',name='学習状況JSONをコピー',exact=True).click();page.get_by_text('コピーしました。',exact=True).wait_for();exported=json.loads(page.evaluate('navigator.clipboard.readText()'));assert exported['format']=='hitomon-study-summary' and 'questionSnapshot' not in json.dumps(exported)
-    page.get_by_role('button',name='ホーム',exact=True).click();page.locator('.home-assessments [data-view=diagnostics]').click();page.get_by_role('button',name='30問の診断をはじめる',exact=True).click();page.locator('[name=diagnostic-answer]').first.wait_for()
+    page.get_by_role('button',name='ホーム',exact=True).click();page.locator('.sidebar [data-view=topics]').click();page.locator('.problem-tools [data-view=diagnostics]').click();page.get_by_role('button',name='30問の診断をはじめる',exact=True).click();page.locator('[name=diagnostic-answer]').first.wait_for()
     assert page.locator('.hint-section,.result,.correct-choice,.answer-selection').count()==0
     for i in range(3):
         page.locator('[name=diagnostic-answer]').first.check();page.get_by_role('button',name='回答して次へ',exact=True).click();page.get_by_text(f'診断 {i+2} / 30問',exact=True).wait_for()
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     result=state(page);final=next(r['payload'] for r in result['documents'] if r['kind']=='diagnostic');assert final['status']=='ended_early'
     page.get_by_role('button',name='実力診断の一覧へ',exact=True).click();assert page.get_by_role('button',name='診断の続きから').count()==0
     action_nav(page,'review');assert page.locator('#main').inner_text()
-    context.set_offline(False);page.locator('.sidebar [data-view=home]').click();page.locator('.home-assessments [data-view=diagnostics]').click();page.get_by_role('button',name='30問の診断をはじめる',exact=True).click();page.locator('[name=diagnostic-answer]').first.wait_for()
+    context.set_offline(False);page.locator('.sidebar [data-view=home]').click();page.locator('.sidebar [data-view=topics]').click();page.locator('.problem-tools [data-view=diagnostics]').click();page.get_by_role('button',name='30問の診断をはじめる',exact=True).click();page.locator('[name=diagnostic-answer]').first.wait_for()
     for i in range(30):
         page.locator('[name=diagnostic-answer]').first.check();page.get_by_role('button',name='回答して結果へ' if i==29 else '回答して次へ',exact=True).click()
         if i<29:page.get_by_text(f'診断 {i+2} / 30問',exact=True).wait_for()

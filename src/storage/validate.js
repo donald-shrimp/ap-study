@@ -1,3 +1,4 @@
+import {validExamScope} from '../domain/exam-sessions.js';
 import {practiceOutcome} from '../domain/answer-grading.js';
 import {validateLegalContext} from '../domain/legal-context.js';
 import {validChoiceFormat,isMultiple,chosenIds,matchesChoiceAnswer,validResponse,canSubmit} from '../domain/question-format.js';
@@ -48,7 +49,7 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
   return function validateState(s) {
     const base=getQuestions(), topics=getTopics(), qualification=getQualification();
     const fail=()=>{throw new Error('この資格の有効な学習記録ファイルではありません。現在の記録は変更していません。');};
-    if(!s||s.version!==2||!Array.isArray(s.attempts)||s.attempts.length>20000||!['home','study','review','history','materials','topics','planning','diagnostics','diagnostic','flashcards','mocks','mock-records'].includes(s.view)||!s.settings||typeof s.settings.largeText!=='boolean'||!s.session||!Array.isArray(s.session.attemptIds)||!s.overrides||Array.isArray(s.overrides)||typeof s.overrides!=='object')fail();
+    if(!s||s.version!==2||!Array.isArray(s.attempts)||s.attempts.length>20000||!['home','study','review','history','materials','topics','pack','packs','planning','diagnostics','diagnostic','flashcards','mocks','mock-records'].includes(s.view)||!s.settings||typeof s.settings.largeText!=='boolean'||!s.session||!Array.isArray(s.session.attemptIds)||!s.overrides||Array.isArray(s.overrides)||typeof s.overrides!=='object')fail();
     s.settings.textSize??=100;if(![50,60,70,80,90,100,110,120,130,140].includes(s.settings.textSize))fail();
     s.settings.excludeOutdated??=true;if(typeof s.settings.excludeOutdated!=='boolean')fail();
     s.settings.paperMode??='all';s.settings.deskQuestionIds??=[];if(!['all','paperless','desk'].includes(s.settings.paperMode)||!Array.isArray(s.settings.deskQuestionIds)||s.settings.deskQuestionIds.length>10000||new Set(s.settings.deskQuestionIds).size!==s.settings.deskQuestionIds.length||!s.settings.deskQuestionIds.every(id))fail();if(s.session.paperMode!==undefined&&!['all','paperless','desk'].includes(s.session.paperMode))fail();
@@ -56,7 +57,8 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
     s.currentMockSetId??=null;if(s.currentMockSetId!==null&&!id(s.currentMockSetId))fail();s.currentRunId??=null;if(s.currentRunId!==null&&!id(s.currentRunId))fail();s.readingNotes??={};s.session.topic??=null;delete s.settings.sessionSize;delete s.session.goal;
     if(s.session.examPartId!==undefined&&s.session.examPartId!==null&&!(qualification?.examParts||[{id:qualification?.defaultExamPartId||'objective'}]).some(p=>p.id===s.session.examPartId))fail();
     if(!s.readingNotes||Array.isArray(s.readingNotes)||typeof s.readingNotes!=='object'||!(s.session.topic===null||text(s.session.topic,200))||(s.session.topicId!==undefined&&s.session.topicId!==null&&!id(s.session.topicId)))fail();
-    const validateScope=scope=>{
+    const validateScope=(scope,mid)=>{
+      if(scope?.examScope!==undefined&&!validExamScope(scope.examScope,mid))fail();
       if(!scope||typeof scope!=='object'||Array.isArray(scope)||!['normal','topic','review','direct'].includes(scope.intent||'normal')||scope.paperMode!==undefined&&!['all','paperless','desk'].includes(scope.paperMode))fail();
       for(const key of ['topicIds','examPartIds','excludedQuestionIds'])if(scope[key]!==undefined&&(!Array.isArray(scope[key])||scope[key].length>10000||new Set(scope[key]).size!==scope[key].length||!scope[key].every(id)))fail();
       if(scope.topicId!==undefined&&scope.topicId!==null&&!id(scope.topicId))fail();
@@ -72,7 +74,7 @@ export function createStateValidator({getQuestions,getTopics,getQualification,al
     for(const a of s.attempts) {
       if(!a||!id(a.id)||attempts.has(a.id)||!id(a.questionId)||!Object.hasOwn(labels,a.status))fail();
       if(a.continuationOf!==undefined&&(!id(a.continuationOf)||a.continuationOf===a.id||!date(a.continuedAt)))fail();
-      if(a.deferred!==undefined&&typeof a.deferred!=='boolean')fail();if(a.practiceScope!==undefined)validateScope(a.practiceScope);
+      if(a.deferred!==undefined&&typeof a.deferred!=='boolean')fail();if(a.practiceScope!==undefined)validateScope(a.practiceScope,a.questionId);
       if(a.entryMode!==undefined&&!['all','paperless','desk'].includes(a.entryMode))fail();
       if(a.importedFrom!==undefined&&!text(a.importedFrom,201))fail();
       if(a.qualificationId!==undefined&&a.qualificationId!==qualification.id)fail();

@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 from browser_storage import state, nav, wait_for_async, assessment_action
 
 ARTIFACTS=Path(tempfile.mkdtemp(prefix='hitomon-diagnostic-ap-'))
-URL = os.environ.get('HITOMON_TEST_URL', 'http://127.0.0.1:4173/')
+URL = os.environ.get('HITOMON_TEST_URL', 'http://127.0.0.1:4173/ap/?part=objective&entry=home')
 READ = '''async()=>{
  const root=new URL('.',document.baseURI);
  const {createLocalStore}=await import(new URL('src/storage/local.js',root));
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='回答する',exact=True).wait_for()
     assert 'practice' in state(page)['attempts'][-1]['questionSnapshot'].get('uses', ['practice'])
     page.get_by_role('button',name='中断',exact=True).click();state(page)
-    page.locator('.home-assessments [data-view=diagnostics]').click()
+    page.locator('.sidebar [data-view=topics]').click();page.locator('.problem-tools [data-view=diagnostics]').click()
     page.get_by_role('button',name='30問の診断をはじめる',exact=True).click()
     page.locator('[name=diagnostic-answer]').first.wait_for()
     initial=run(page); slots=initial['slots']; frozen=json.dumps(slots,sort_keys=True);zoomed=set()
@@ -113,10 +113,8 @@ with sync_playwright() as p:
     # The sidebar exists in the HTML before the application has opened its store.
     # Wait for the restored view to render before clicking navigation on a slow host.
     page.get_by_role('heading',name='問題を探す',exact=True).wait_for()
-    page.locator('.sidebar [data-view=home]').click()
-    page.locator('.home-assessments [data-view=diagnostics]').click()
-    page.get_by_text('過去の診断',exact=True).click()
-    page.get_by_role('button',name='結果を見る',exact=True).click()
+    nav(page,'history')
+    page.locator('[data-kind=diagnostic] [data-action=view-result]').click()
     reviews=page.locator('.diagnostic-review').filter(has=page.locator('button').filter(has_text='元の問題を学習'))
     reviews.first.locator('summary').click();reviews.first.get_by_role('button',name='元の問題を学習',exact=True).click()
     try:

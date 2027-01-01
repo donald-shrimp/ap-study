@@ -26,11 +26,20 @@ with sync_playwright() as p:
  page.evaluate('''async()=>{
  const {createLocalStore}=await import('/src/storage/local.js');const s=createLocalStore({qualificationId:'ap',rootPath:'/'}),state=JSON.parse(await s.snapshot())||(await import('/src/domain/study.js')).makeState(),identity=await s.identity();const manifest=await(await fetch('/data/qualifications/ap/manifest.json')).json(),pack=await(await fetch('/data/qualifications/ap/'+manifest.packs[0].url)).json();
  const {createAttempt,selectAnswer,finalizeAttempt}=await import('/src/domain/study.js');const {addDays,dateInZone,blankPlan}=await import('/src/domain/planning.js');const qualification=await(await fetch('/content/ap/qualification.json')).json();const today=dateInZone(new Date(),'Asia/Tokyo');
- for(let week=0;week<6;week++)for(let j=0;j<12;j++){const q=pack[j],date=addDays(today,(week-5)*7),at=date+'T00:00:00.000Z',a=createAttempt(q,{at});selectAnswer(a,j<week+2?q.answer:(q.answer+1)%4);finalizeAttempt(a,j<week+2?'correct':'incorrect',at);state.attempts.push(a);}
+ for(let week=0;week<6;week++)for(let j=0;j<12;j++){const q=pack[j],date=addDays(today,(week-5)*7),at=new Date(date+'T00:00:00.000+09:00').toISOString(),a=createAttempt(q,{at});selectAnswer(a,j<week+2?q.answer:(q.answer+1)%4);finalizeAttempt(a,j<week+2?'correct':'incorrect',at);state.attempts.push(a);}
  await s.write(state,{replace:true});const {createPlanRevision}=await import('/src/domain/plan-history.js'),{createWorkspaceStore}=await import('/src/storage/workspace.js');const w=createWorkspaceStore({...identity,rootPath:'/',validate:(k,p)=>p});const p={...blankPlan(qualification),phases:[{id:'past',name:'基礎確認',start:addDays(today,-35),end:addDays(today,-14),examPartIds:['objective'],focusTopicIds:['database'],goals:[{examPartId:'objective',unit:'questionAttempts',target:120}]}],context:{rationale:'基礎を広く確認'}};const r1=createPlanRevision(p,qualification,{id:'plan--past',at:addDays(today,-35)+'T00:00:00Z',origin:'registered'});await w.write('planRevision',r1.id,r1);
  const next=structuredClone(p);next.phases[0].goals[0].target=80;next.context.rationale='負担を調整';const r2=createPlanRevision(next,qualification,{id:'plan--current',previousId:r1.id,at:new Date(),origin:'edited'});await w.write('planRevision',r2.id,r2);await w.write('planning','planning',next);await w.close();await s.close();
  }''')
- page.reload();nav(page,'history');page.locator('.record-trend > summary').click();assert page.locator('.growth-point').count()==6
+ page.reload();nav(page,'history')
+ page.locator('.activity-calendar > summary').click()
+ assert page.locator('.activity-calendar td.studied').count()==6
+ assert page.locator('.week-volume b').all_text_contents()==['12回']*6
+ assert '5問' in page.locator('.recovered').inner_text()
+ for width in [320,390,1280]:
+  page.set_viewport_size({'width':width,'height':844})
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  page.screenshot(path=str(ART/f'calendar-{width}.png'))
+ page.locator('.record-trend > summary').click();assert page.locator('.growth-point').count()==6
  page.locator('.growth-point').first.click();assert page.locator('.growth-point').first.get_attribute('aria-pressed')=='true';assert '12問に取り組み' in page.locator('.growth-detail').inner_text()
  page.locator('#trend-topic').select_option('database');assert page.locator('#trend-topic').input_value()=='database';page.locator('#trend-topic').select_option('')
  for width in [320,390,1280]:

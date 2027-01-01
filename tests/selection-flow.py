@@ -30,12 +30,12 @@ with sync_playwright() as p:
         context=browser.new_context(viewport={'width':390,'height':844},timezone_id='Asia/Tokyo');pg=context.new_page();pg.set_default_timeout(15000);pg.on('pageerror',lambda e: (_ for _ in ()).throw(AssertionError(str(e))));pg.on('dialog',lambda d:d.accept());pg.goto(URL);entry(pg,'all').wait_for();pg.wait_for_function('document.getElementById("main").getAttribute("aria-busy")==="false" && !document.getElementById("main").inert');return context,pg
     def done(context,name):
         cases.append(name);print('PASS',name,flush=True);context.close()
-    # Automatic home scope is broad; only the explicit plan recommendation scopes it.
+    # Automatic home scope is broad; only starting from the plan overview scopes it.
     ctx,pg=fresh();pg.locator('.sidebar [data-view=history]').click();pg.locator('#main [data-view=planning]').click();today=datetime.now(ZoneInfo('Asia/Tokyo')).date();date=lambda n:(today+timedelta(days=n)).isoformat()
     plan=json.loads((ROOT/'schemas/study-plan.example.json').read_text());plan['examDates']=[];plan['phases']=[{'id':'focus','name':'DBとNW','start':date(0),'end':date(7),'examPartIds':['objective'],'goals':[{'examPartId':'objective','unit':'questionAttempts','target':20}],'focusTopicIds':['database','network']}]
     open_plan_ai(pg);pg.locator('#plan-json').fill(json.dumps(plan));pg.get_by_role('button',name='検証してプレビュー',exact=True).click();pg.get_by_role('button',name='この内容で登録',exact=True).click();pg.get_by_text('受験日と計画を登録しました。',exact=True).wait_for();nav(pg,'home')
     a=start(pg,'paperless');assert state(pg)['session']['topicId'] is None and not state(pg)['session']['topicIds'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionId']!=a['questionId'];assert state(pg)['session']['topicId'] is None
-    pg.get_by_role('button',name='中断',exact=True).click();pg.locator('.compact-plan [data-action=plan-start]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];assert state(pg)['session']['topicIds']==['database','network'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];pg.get_by_role('button',name='中断',exact=True).click()
+    pg.get_by_role('button',name='中断',exact=True).click();pg.get_by_role('button',name='計画を見る',exact=True).click();pg.locator('#plan-overview [data-action=plan-start]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];assert state(pg)['session']['topicIds']==['database','network'];answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();assert current(pg)['questionSnapshot']['topicId'] in ['database','network'];pg.get_by_role('button',name='中断',exact=True).click()
     pg.get_by_role('button',name='計画を見る',exact=True).click()
     pg.locator('#plan-overview [data-action=plan-start]').click()
     pg.get_by_role('button',name='回答する',exact=True).wait_for()
@@ -77,9 +77,54 @@ with sync_playwright() as p:
     # Real valid synthetic completed records establish the due-order regression.
     ctx,pg=fresh();start(pg);pg.get_by_role('button',name='中断',exact=True).click();s=state(pg)
     fixture=pg.evaluate('''async()=>{const root=new URL('.',document.baseURI),{loadCatalog}=await import(new URL('src/content/catalog.js',root)),content=await loadCatalog('ap'),{createAttempt,selectAnswer,finalizeAttempt}=await import(new URL('src/domain/study.js',root)),attempts=[];for(const [i,id] of ['r07h-q1','r07h-q2','r07h-q3'].entries()){await content.ensure(id);const q=content.questions.find(q=>q.id===id),at=new Date(Date.now()-(i+1)*10*86400000).toISOString(),a=createAttempt(q,{at});selectAnswer(a,(q.answer+1)%4);finalizeAttempt(a,'incorrect',at);attempts.push(a);}return attempts;}''')
-    s.update(attempts=fixture,currentId=None,view='home',session={'attemptIds':[],'topic':None});write_state(pg,s);pg.reload();a=start(pg);assert a['questionId']=='r07h-q3';answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId'] not in {a['questionId'] for a in fixture}
+    s.update(attempts=fixture,currentId=None,view='home',session={'attemptIds':[],'topic':None});write_state(pg,s);pg.reload()
+    pg.locator('.daily-review').filter(has_text='あと3問').wait_for()
+    assert pg.locator('#main [data-action=field-practice],#main [data-action=plan-start]').count()==0
+    a=start(pg);assert a['questionId']=='r07h-q3';answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId'] not in {a['questionId'] for a in fixture}
     answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId'] not in {a['questionId'] for a in fixture}
     answer(pg);pg.get_by_role('button',name='もう1問',exact=True).click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['questionId']=='r07h-q2';done(ctx,'F06 oldest due / two new questions / oldest remaining due')
+    # A scheduled session stops after today's reviews, even when an incorrect answer remains in the general list.
+    ctx,pg=fresh();write_state(pg,s);pg.reload()
+    def daily_card(kind):
+        card=pg.locator('.daily-'+kind);card.wait_for()
+        for width in [320,390,1440]:
+            pg.set_viewport_size({'width':width,'height':844})
+            for scale in [16,32]:
+                pg.evaluate('size=>document.documentElement.style.fontSize=size+"px"',scale)
+                assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),(kind,width,scale)
+                icon=card.locator('.daily-icon').bounding_box()
+                assert icon['height']==icon['width']==44
+                if scale==16:
+                    edge=card.bounding_box()
+                    right=edge['x']+edge['width']-1
+                    if kind=='review':
+                        button=card.locator('button').bounding_box()
+                        assert button['height']==44 and button['y']==icon['y']
+                        right=button['x']
+                    for line in card.locator('.daily-message > span').all():
+                        box=line.bounding_box()
+                        assert abs((box['x']-icon['x']-44)-(right-box['x']-box['width']))<1
+                if scale==16:pg.screenshot(path=str(ART/f'daily-{kind}-{width}.png'),full_page=True)
+        pg.evaluate('document.documentElement.style.fontSize=""');pg.set_viewport_size({'width':390,'height':844})
+        pg.evaluate('document.documentElement.dataset.readingTheme="dark"')
+        pg.screenshot(path=str(ART/f'daily-{kind}-dark.png'),full_page=True)
+        pg.evaluate('document.documentElement.dataset.readingTheme="standard"')
+    daily_card('review')
+    pg.locator('[data-action=daily-review]').click()
+    pg.get_by_role('button',name='回答する',exact=True).wait_for();a=current(pg)
+    assert a['questionId']=='r07h-q3'
+    pg.get_by_role('radio').first.check();pg.get_by_role('button',name='中断',exact=True).click()
+    pg.locator('[data-action=daily-review]').click();pg.get_by_role('button',name='回答する',exact=True).wait_for()
+    assert current(pg)['id']==a['id'] and pg.get_by_role('radio').first.is_checked()
+    answer(pg,False);pg.locator('.finish-actions [data-action=end]').click()
+    pg.locator('.daily-review').filter(has_text='あと2問').wait_for()
+    pg.locator('[data-action=daily-review]').click();answer(pg)
+    pg.get_by_role('button',name='もう1問',exact=True).click();answer(pg)
+    assert not pg.locator('[data-action=next]').count()
+    pg.locator('.finish-actions [data-action=end]').click();daily_card('done')
+    assert '今日は3問！' in pg.locator('.daily-done').text_content()
+    pg.reload();pg.locator('.daily-done').filter(has_text='復習までやり切りましたね！').wait_for()
+    done(ctx,'Daily review / resume / due only / praise after reload')
     # Related questions return to the explicit field rather than widening it.
     ctx,pg=fresh();start(pg);pg.get_by_role('button',name='中断',exact=True).click();seed=state(pg)
     previous=pg.evaluate('''async()=>{const root=new URL('.',document.baseURI),{loadCatalog}=await import(new URL('src/content/catalog.js',root)),content=await loadCatalog('ap');await content.ensure('r06h-q36');const q=content.questions.find(q=>q.id==='r06h-q36'),{createAttempt,selectAnswer,finalizeAttempt}=await import(new URL('src/domain/study.js',root)),at=new Date(Date.now()-10*86400000).toISOString(),a=createAttempt(q,{at});selectAnswer(a,(q.answer+1)%4);finalizeAttempt(a,'incorrect',at);return a;}''')

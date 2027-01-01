@@ -11,6 +11,19 @@ const questions=Array.from({length:800},(_,i)=>({id:`ap-q${i}`,qualificationId:'
 const record=(q,day,status='correct',patch={})=>({id:`${q.id}-${day}-${status}`,qualificationId:q.qualificationId,questionId:q.id,status,confidence:false,startedAt:day+'T01:00:00.000Z',completedAt:day+'T01:00:00.000Z',questionSnapshot:q,...patch});
 const info=(rows,q=questions[0],at='2026-10-25')=>createProgress(rows).reviewInfo(q,at+'T03:00:00Z');
 
+test('予定の復習を終えた日は当日中の再回答でも維持し、早めの解き直しとは区別する',()=>{
+ const q=questions[0],first=record(q,'2026-10-20');
+ const due=info([first]).dueDate;
+ assert.equal(info([first],q,due).reviewedToday,false);
+ assert.equal(info([first,record(q,'2026-10-21')],q,'2026-10-21').reviewedToday,false);
+ const retry=record(q,due,'incorrect');
+ const rows=[first,retry,record(q,due,'correct',{completedAt:due+'T02:00:00Z'})];
+ assert.equal(info(rows,q,due).reviewedToday,true);
+ assert.equal(info(rows,q,due).isDue,false);
+ assert.equal(info(rows,q,addDays(due,1)).reviewedToday,false);
+ assert.equal(info(rows,q,addDays(due,1)).isDue,true);
+});
+
 test('別日の自力正解を重ねると間隔が伸び、同日連打では伸びない',()=>{
  const q=questions[0],rows=[],intervals=[];
  for(let n=0;n<7;n++){

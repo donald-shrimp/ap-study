@@ -22,7 +22,7 @@ READ='''async q=>{const root=new URL('.',document.baseURI),{createLocalStore}=aw
 def rows(pg,q='fp2'):return pg.evaluate(READ,q)
 def current(pg,q='fp2'):
  rs=rows(pg,q);active=pg.evaluate('''q=>{const suffix=':'+q+':written-view'+(q==='fp2'?':jafp-practical':'');const key=Object.keys(localStorage).find(k=>k.endsWith(suffix));return JSON.parse(localStorage.getItem(key)).currentId;}''',q);return next(r for r in rs if r['id']==active)
-def complete(pg,c):
+def complete(pg,c,search=False):
  c=current(pg,c['qualificationId'])['material']
  for item in c['items']:
   nav_item=pg.locator(f'.written-item-nav [data-action=written-item][data-id="{item["id"]}"]')
@@ -47,7 +47,10 @@ def complete(pg,c):
    expected='result-correct' if '自動判定：正解' in field.locator('.written-answer > h4').inner_text() else 'result-neutral'
    assert expected in field.locator('.written-answer').get_attribute('class'),(f['id'],expected)
    if field.locator('[data-action=written-rate]').count():field.locator('[data-action=written-rate][data-outcome=meets]').click()
- pg.locator('[data-action=written-next]').wait_for()
+ if search:
+  pg.get_by_role('button',name='検索結果に戻る',exact=True).first.wait_for()
+  assert not pg.locator('[data-action=written-next]').count()
+ else:pg.locator('[data-action=written-next]').wait_for()
 def pack(pg,pack_id):
  nav(pg,'home');pg.locator('[data-action=written-packs]').click();pg.locator('[data-action=written-pack][data-pack="'+pack_id+'"]').click()
 def widths(pg,name):
@@ -72,9 +75,21 @@ try:
   pg.set_viewport_size({'width':390,'height':844})
   back.click()
   pg.locator('[data-action=written-sequence][data-pack="202605"]').wait_for()
+  nav(pg,'materials')
+  pg.locator('[name=case-query]').fill('2026年5月公表')
+  first=pg.locator('.case-results [data-action=written-start]').first
+  first.click()
+  pg.locator('.written-layout').wait_for()
+  complete(pg,current(pg)['material'],search=True)
+  pg.get_by_role('button',name='検索結果に戻る',exact=True).first.click()
+  assert pg.locator('[name=case-query]').input_value()=='2026年5月公表'
+  assert first.evaluate('el=>el===document.activeElement')
   nav(pg,'history')
   pg.locator('[data-action=written-resume]').first.click()
-  pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q02'
+  pg.get_by_role('button',name='記録に戻る',exact=True).first.wait_for()
+  assert not pg.locator('[data-action=written-next]').count()
+  pack(pg,'202605')
+  pg.locator('.written-case-option button').nth(1).click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']=='fp2-202605-jafp-q02'
   nav(pg,'home');pg.locator('.quick-start [data-action=written-start]').click();pg.locator('.written-layout').wait_for();assert current(pg)['caseId']!='fp2-202605-jafp-q02';assert len([r for r in rows(pg) if r['caseId']=='fp2-202605-jafp-q02'])==1
   nav(pg,'topics');assert pg.locator('.case-topic').count()==6;widths(pg,'fp-topics');pg.locator('[data-action=written-recommend][data-topic=financial-assets]').click();pg.locator('.written-layout').wait_for();c=next(c for c in banks['fp2'] if c['id']==current(pg)['caseId']);assert c['topicId']=='financial-assets';complete(pg,c);assert pg.get_by_role('button',name='分野の一覧に戻る',exact=True).is_visible();pg.locator('[data-action=written-next]').click();pg.locator('.written-layout').wait_for();assert current(pg)['material']['topicId']=='financial-assets'
   nav(pg,'home');pg.evaluate('async()=>await navigator.serviceWorker.ready');pg.wait_for_function('!!navigator.serviceWorker.controller');open_offline(pg);pg.locator('[data-offline-select=all]').click();pg.locator('[data-offline-save]').click();pg.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000);pg.locator('[data-offline-close]').click();ctx.set_offline(True)
@@ -83,7 +98,7 @@ try:
   with pg.expect_download() as event:pg.locator('#export-state').click()
   backup=ART/'synthetic-navigation-backup.json';event.value.save_as(str(backup));saved=json.loads(backup.read_text());assert saved['writtenBackup']['studyContexts'];assert saved['records']==[]
   fresh=b.new_context(viewport={'width':390,'height':844});other=fresh.new_page();other.on('dialog',lambda d:d.accept());other.goto(BASE+'fp2/?part=jafp-practical&entry=home');other.locator('.quick-start').wait_for();open_data_management(other);other.locator('#import-state').set_input_files(str(backup));other.get_by_text('学習記録を読み込みました。',exact=False).wait_for();other.get_by_role('button',name='設定を閉じる',exact=True).click();other.locator('.quick-start [data-action=written-resume]').click();other.locator('.written-layout').wait_for();assert '番号順' in other.locator('.case-study-scope').inner_text()
-  nav(other,'history')
+  nav(other,'home')
   other.locator('#main [data-view=planning]').first.click()
   open_plan_ai(other)
   today=datetime.now(ZoneInfo('Asia/Tokyo')).date()

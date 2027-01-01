@@ -19,7 +19,9 @@ with sync_playwright() as p:
  assert pg.locator('.study-entrance').count()==3 and pg.locator('.hero-start [data-action=paper-mode]').count()==0
  assert pg.locator('.entry-list > button').count()==4 and pg.locator('.entry-list > button').last.inner_text()=='分野を選んで1問\n→'
  assert pg.locator('.home-shortcuts [data-view=topics],.quick-topics,.home-tools').count()==0
- assert pg.locator('.home-assessments .assessment-card').count()==2
+ assert pg.locator('.hero-start + .home-assessments .assessment-title').all_text_contents()==['実力診断','模試']
+ assert pg.locator('.assessment-detail > span:first-child').all_text_contents()==['まずは腕試し','試験に挑戦']
+ assert not pg.locator('.daily-study').count()
  assert '紙・ペンなし' not in pg.locator('.hero-start').inner_text()
  assert pg.locator('.hero-start').bounding_box()['y']<200
  for mode in ['paperless','desk','all']:
@@ -39,13 +41,13 @@ with sync_playwright() as p:
  # Compact home keeps study, assessment and plan visible at a standard mobile height.
  assert pg.locator('.compact-plan').count()==0;nav(pg,'history');pg.locator('#main [data-view=planning]').click();today=datetime.now(ZoneInfo('Asia/Tokyo')).date();date=lambda n:(today+timedelta(days=n)).isoformat();plan=json.loads((ROOT/'schemas/study-plan.example.json').read_text());plan['examDates']=[{'examPartId':'objective','date':date(27)}];phase=plan['phases'][0];phase.update(name='母数を増やして全体像を作る',start=date(0),end=date(11),focusTopicIds=[t['id'] for t in json.loads((ROOT/'content/ap/qualification.json').read_text())['topics']],goals=[{'examPartId':'objective','unit':'questionAttempts','target':70}]);phase.pop('weeklyTargets',None);phase.pop('milestones',None)
  open_plan_ai(pg);pg.locator('#plan-json').fill(json.dumps(plan));pg.get_by_role('button',name='検証してプレビュー',exact=True).click();pg.get_by_role('button',name='この内容で登録',exact=True).click();pg.get_by_text('受験日と計画を登録しました。',exact=True).wait_for();nav(pg,'home')
- assert '27日' in pg.locator('.compact-plan').inner_text() and 'この期間' in pg.locator('.compact-plan').inner_text() and pg.locator('.compact-plan [data-action=plan-start]').count()==1
+ assert '27日' in pg.locator('.compact-plan').inner_text() and 'この期間' in pg.locator('.compact-plan').inner_text() and pg.locator('#main [data-action=plan-start],#main [data-action=field-practice]').count()==0
  assert phase['name'] not in pg.locator('.compact-plan').inner_text()
  # Reopening the app clears the transient registration notice above the home.
- pg.reload();pg.locator('.home-assessments').wait_for()
- for width in [320,390]:
-  pg.set_viewport_size({'width':width,'height':844});pg.evaluate('document.documentElement.style.fontSize=""');bounds=pg.locator('.home-core').bounding_box();assert bounds['y']+bounds['height']<844,(width,bounds);assert pg.locator('.hero-start').bounding_box()['y']<pg.locator('.home-assessments').bounding_box()['y']<pg.locator('.home-shortcuts').bounding_box()['y']<pg.locator('.compact-plan').bounding_box()['y'];assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth');pg.screenshot(path=str(ART/f'home-plan-{width}.png'),full_page=True)
+ pg.reload();pg.locator('.daily-done').filter(has_text='いいスタートですね！').wait_for()
+ for width in [320,390,1440]:
+  pg.set_viewport_size({'width':width,'height':844});pg.evaluate('document.documentElement.style.fontSize=""');bounds=pg.locator('.home-core').bounding_box();assert bounds['y']+bounds['height']<844,(width,bounds);assert pg.locator('.hero-start').bounding_box()['y']<pg.locator('.home-assessments').bounding_box()['y']<pg.locator('.daily-study').bounding_box()['y']<pg.locator('.home-shortcuts').bounding_box()['y']<pg.locator('.compact-plan').bounding_box()['y'];assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth');pg.screenshot(path=str(ART/f'home-plan-{width}.png'),full_page=True)
   pg.evaluate('document.documentElement.style.fontSize="32px"');assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth');pg.screenshot(path=str(ART/f'home-plan-{width}-200.png'),full_page=True)
  pg.evaluate('document.documentElement.style.fontSize=""');before=state(pg);pg.get_by_role('button',name='分野を選んで1問',exact=True).click();pg.get_by_role('heading',name='分野別に解く',exact=True).wait_for();assert state(pg)['attempts']==before['attempts'];assert state(pg)['settings']['paperMode']=='desk';field=pg.locator('.field-start:not(:disabled)').first;topic=field.get_attribute('data-topic');field.click();pg.get_by_role('button',name='回答する',exact=True).wait_for();a=current(pg);assert a['questionSnapshot']['topic']==topic and state(pg)['session']['paperMode']=='desk';assert classification[a['questionId']]=='desk' or a['questionId'] in state(pg)['settings']['deskQuestionIds'];pg.get_by_role('button',name='中断',exact=True).click();entrance(pg,'desk').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();saved=current(pg);pg.get_by_role('button',name='中断',exact=True).click();entrance(pg,'desk').wait_for();pg.evaluate('navigator.serviceWorker.ready');ctx.set_offline(True);pg.reload();entrance(pg,'desk').wait_for();entrance(pg,'desk').click();pg.get_by_role('button',name='回答する',exact=True).wait_for();assert current(pg)['id']==saved['id'] and state(pg)['session']['paperMode']=='desk';ctx.set_offline(False)
  assert not errors,errors;b.close()
-print('PASS three one-click entrances / source eligibility / entrance-owned resume / partial work and personal desk designation retained / compact long plan 320 and 390px / 200% / offline writing resume')
+print('PASS three one-click entrances / source eligibility / entrance-owned resume / partial work and personal desk designation retained / compact plan without a suggested field at 320, 390 and 1440px / 200% / offline writing resume')

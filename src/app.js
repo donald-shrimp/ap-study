@@ -1,3 +1,5 @@
+import {problemFeatures,remainingExam,examOrder,sameExamSelection} from './domain/exam-sessions.js';
+import {createExamBrowser} from './ui/exam-sessions.js';
 import {updateChoiceSelection} from './ui/choice-group.js';
 import {qualificationSyncLabels} from './domain/sync-status.js';
 import {legalStudyAllowed} from './domain/legal-context.js';
@@ -15,12 +17,13 @@ import {createLearningFeature} from './features/learning.js';
 import {initPWA, savedAssetURLs} from '../pwa.js';
 import {$,esc,now,day,dateText,timeText} from './utils.js';
 import {makeState,complete,practiceAnswerState,labels,hintTotal,enriched,hintKind,createAttempt,openHint,gradeAttempt,finalizeAttempt,selectAnswer,toggleChoice} from './domain/study.js';
+import {ordinaryRecords} from './domain/study-records.js';
 import {createProgress} from './domain/review.js';
 import {learningFields,learningTrend} from './domain/analytics.js';
 import {allowsQuestion,contextLabel,attemptEntryMode} from './domain/study-context.js';
 import {createCardFeature} from './features/cards.js';
 import {chooseNextAction,chooseFieldAction} from './domain/next-action.js';
-import {sessionRoute,resultDestination,planScope,practiceScope,practiceContext,startPractice,resumePractice,directEntry,directDestination} from './domain/session-navigation.js';
+import {activeTab,sessionRoute,resultDestination,isDailyReview,planScope,practiceScope,practiceContext,startPractice,resumePractice,directEntry,directDestination} from './domain/session-navigation.js';
 import {practicePool,selectPractice} from './domain/practice.js';
 import {activePhase} from './domain/analytics.js';
 import {createViews} from './ui/views.js';
@@ -42,7 +45,12 @@ let targetPartId=null;
 const entryHome=new URL(location.href).searchParams.get('entry')==='home';
 const isWritten=()=>qualification?.examParts.some(p=>p.id===targetPartId&&p.unit==='cases');
 const activeView=()=>isWritten()?written?.view()||'home':state.view;
-const activeState=()=>({...state,view:activeView()});
+let recordPosition=null;
+function rememberRecord(el){
+ recordPosition={action:el.dataset.action,id:el.dataset.id,y:window.scrollY,
+  expanded:[...main.querySelectorAll('details[open]>summary')].map(el=>el.textContent)};
+}
+const activeState=()=>({...state,view:activeView(),fromHistory:!!recordPosition&&recordPosition.id===state.currentRunId});
 let studyContext=null;
 let trendTopicId=null,trendPointDate=null;
 let fieldPartId=null,topicPartId=null,reviewTopicId=null,reviewPartId=null,displayedNextAction=null,displayedEntryActions=null;
@@ -75,28 +83,31 @@ const reviewInfo=q=>progress.reviewInfo(q);
 function nextAction(ignorePaused=false,mode=state.settings.paperMode,entry=false){return chooseNextAction({scope:{examPartId:targetPartId},qualification,questions:base,attempts:planner?.allAttempts()||state.attempts,plan:planner?.plan(),reviewInfo,available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,mode,studyContext,state.settings.deskQuestionIds),paperless:mode==='paperless',ignorePaused,online,excludedQuestionIds:learning?.deferredIds()||[],resumeAllowed:a=>!entry||resumeMode(a)===mode});}
 function resumeMode(a){const mode=attemptEntryMode(a,state.session),q=question(a.questionId)||a.questionSnapshot;return q&&!allowsQuestion(q,mode,studyContext,state.settings.deskQuestionIds)?'all':mode;}
 function entryActions(){return Object.fromEntries((qualification.studyContext?['paperless','desk','all']:['all']).map(mode=>[mode,nextAction(false,mode,true)]));}
+const examBrowser=createExamBrowser();
+function examData(){
+ const materials=base.filter(q=>canUseQuestion(q,'practice')&&(q.examPartId||qualification.defaultExamPartId||'objective')===targetPartId);
+ return {sessions:problemFeatures(qualification,targetPartId,materials).sessions,materials,
+  records:ordinaryRecords(state.attempts,qualification,targetPartId),allowed:studyAllowed,usable:usableOffline,
+  topic:q=>q.topic,unit:'問',modeHTML:views().paperModeHTML(),offline:!!qualification.offline,
+  matches:q=>allowsQuestion(q,state.settings.paperMode||'all',studyContext,state.settings.deskQuestionIds)};
+}
 function views(view=state.view){
  const home=view==='home',history=view==='history';
- const plan=planner?.plan(),phase=home?activePhase(plan):null;
- const recommendation=phase?.examPartIds.includes(targetPartId)?selectPractice({
-  qualification,questions:base,attempts:planner.allAttempts(),reviewInfo,
-  scope:{topicIds:phase.focusTopicIds,examPartIds:[targetPartId]},
-  excludedQuestionIds:learning?.deferredIds()||[],available:usableOffline,
-  practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,state.settings.lastEntry,studyContext,state.settings.deskQuestionIds)
- }):null;
+ const plan=planner?.plan();
  const fields=examPartId=>learningFields({qualification,questions:base,attempts:state.attempts,plan,examPartId});
  return createViews({
-  state:history||view==='review'?{...state,attempts:planner?.allAttempts()||state.attempts}:state,
-  workspaceViews:(home||history)&&planner?.store()?planner.views():null,
+  partId:targetPartId,
+  state:['home','history','topics','materials','review'].includes(view)?{...state,attempts:ordinaryRecords(state.attempts,qualification,targetPartId)}:state,
+  workspaceViews:(home||history||view==='topics')&&planner?.store()?planner.views():null,
   qualification:{...qualification,examParts:qualification.examParts.filter(p=>p.id===targetPartId)},
-  recommendation,entryActions:home?(displayedEntryActions||entryActions()):null,
+  entryActions:home?(displayedEntryActions||entryActions()):null,
   nextAction:home?(displayedNextAction||nextAction()):null,
-  homeFields:home||view==='topics'?fields(targetPartId):null,
+  topicFields:view==='topics'?fields(targetPartId):null,
   fieldData:history?fields(fieldPartId||targetPartId):null,
   trendData:history?learningTrend({qualification,attempts:state.attempts,questions:base,plan,examPartId:fieldPartId,topicId:trendTopicId}):null,
   trendPointDate,noteConflictHTML:topicId=>personal?.conflictsHtml(topicId)||'',cardsEnabled:!!cards,
   studyContext,contextLabel:q=>contextLabel(q,studyContext,state.settings.deskQuestionIds),
-  fieldPartId,topicPartId,fieldAction,reviewTopicId,reviewPartId,studyAllowed,base,catalog,PAGE_SIZE,
+  fieldPartId,topicPartId,fieldAction,reviewTopicId,reviewPartId,studyAllowed,base:base.filter(q=>canUseQuestion(q,'practice')&&(q.examPartId||qualification.defaultExamPartId||'objective')===targetPartId),catalog,PAGE_SIZE,
   examLabel,question,current,reviewInfo,reviewQuestions,topics,
   topicPool:view==='study'?topicPool:(topic,id,part)=>topicPool(topic,id,part,state.settings.paperMode),
   latest,previousAttempt,improvement,sessionCount,hasFreshTopicQuestion,materialUpdateAvailable,readNote
@@ -194,7 +205,24 @@ function save({progressChanged=true,...options}={}) {
   });saves=operation;return operation;
 }
 
-function reviewQuestions() { return practicePool({qualification,questions:base,scope:{examPartId:targetPartId},practiceAllowed:studyAllowed}).map(q=>({q, info:reviewInfo(q)})).filter(x=>x.info && (x.info.needs || x.info.isDue)).sort((a,b)=>Number(b.info.isDue)-Number(a.info.isDue)||a.info.due-b.info.due); }
+function reviewQuestions({includeReviewedToday=false}={}) {
+ return practicePool({qualification,questions:base,scope:{examPartId:targetPartId},practiceAllowed:studyAllowed})
+  .map(q=>({q,info:reviewInfo(q)}))
+  .filter(({info})=>info&&(info.needs||info.isDue||(includeReviewedToday&&info.reviewedToday)))
+  .sort((a,b)=>Number(b.info.isDue)-Number(a.info.isDue)||a.info.due-b.info.due);
+}
+function scheduledQuestions(){
+ return reviewQuestions().filter(({info})=>info.isDue).map(({q})=>q);
+}
+async function startDailyReview(){
+ const scope={examPartId:targetPartId,intent:'review',returnView:'home',paperMode:'all'};
+ const action=chooseNextAction({qualification,questions:scheduledQuestions(),attempts:state.attempts,reviewInfo,
+  scope,intent:scope.intent,available:usableOffline,online,excludedQuestionIds:learning?.deferredIds()||[],
+  resumeAllowed:a=>isDailyReview(a.practiceScope)});
+ if(action.kind==='resume')return resume(action.attemptId);
+ if(action.kind==='question')return start(action.questionId,scope);
+ go('review');
+}
 function topics() { return [...new Set(base.map(q => q.topic))]; }
 function readNote(topic){const id=qualification.topics.find(t=>t.name===topic)?.id;return Object.hasOwn(state.readingNotes,id)?state.readingNotes[id]:Object.hasOwn(state.readingNotes,topic)?state.readingNotes[topic]:'';}
 function practiceTarget(paperMode=state.settings.paperMode){return {qualification,partId:targetPartId,paperMode};}
@@ -205,10 +233,10 @@ function fieldAction(topicId,examPartId=null,paperMode=state.settings.paperMode)
 function sessionCount(){return state.session.attemptIds.filter(id=>complete(state.attempts.find(a=>a.id===id)||{})).length;}
 function visitedQuestions(session){
  const pool=eligible(session),ids=new Set(pool.map(q=>q.id)),seen=new Set();
- for(const id of session.attemptIds){const a=state.attempts.find(a=>a.id===id);if(a&&ids.has(a.questionId))seen.add(a.questionId);if(session.intent!=='review'&&seen.size===pool.length)seen.clear();}
+ for(const id of session.attemptIds){const a=state.attempts.find(a=>a.id===id);if(a&&ids.has(a.questionId))seen.add(a.questionId);if(!session.examScope&&session.intent!=='review'&&seen.size===pool.length)seen.clear();}
  return [...seen];
 }
-function pickQuestion(session=state.session){return selectPractice({qualification,questions:base,attempts:planner?.allAttempts()||state.attempts,reviewInfo,scope:scopeOf(session),available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,session.paperMode||'all',studyContext,state.settings.deskQuestionIds),intent:session.intent||'normal',excludedQuestionIds:[...(session.excludedQuestionIds||[]),...(learning?.deferredIds()||[])],visitedQuestionIds:visitedQuestions(session)});}
+function pickQuestion(session=state.session){return selectPractice({qualification,questions:isDailyReview(session)?scheduledQuestions():base,attempts:planner?.allAttempts()||state.attempts,reviewInfo,scope:scopeOf(session),available:usableOffline,practiceAllowed:q=>studyAllowed(q)&&allowsQuestion(q,session.paperMode||'all',studyContext,state.settings.deskQuestionIds),intent:session.intent||'normal',excludedQuestionIds:[...(session.excludedQuestionIds||[]),...(learning?.deferredIds()||[])],visitedQuestionIds:visitedQuestions(session)});}
 function hasFreshTopicQuestion(){return pickQuestion().kind==='question';}
 
 function updateTextSize(){
@@ -229,18 +257,23 @@ function render(focus = true, preserveY = null) {
   if(!focus&&isWritten()&&document.activeElement?.matches('textarea[data-written-key],input[type="text"][data-written-key]'))return;
   if(!focus&&document.activeElement?.matches('input[data-reading-topic]'))return;
   updateTextSize();
-  const displayView=activeView();document.querySelectorAll('.nav-item').forEach(b=>{const v=['home','study','flashcards','diagnostics','mocks','packs','pack','reflection'].includes(displayView)?'home':['history','planning','diagnostic','review','mock-records'].includes(displayView)?'history':'topics',active=b.dataset.view===v;b.classList.toggle('active',active);active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');});
-  if(state.view==='home'){displayedEntryActions=entryActions();displayedNextAction=displayedEntryActions[state.settings.lastEntry]||nextAction();}
+  const displayView=activeView();
+  const tab=activeTab(displayView,{record:displayView==='diagnostic'&&!!recordPosition});
+  document.querySelectorAll('.nav-item').forEach(b=>{const active=b.dataset.view===tab;b.classList.toggle('active',active);active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');});
+  if(!isWritten()&&state.view==='home'){displayedEntryActions=entryActions();displayedNextAction=displayedEntryActions[state.settings.lastEntry]||nextAction();}
   if(isWritten()&&written)written.renderInto(main);
-  else main.innerHTML = (isWritten()?'<p>大問を読み込んでいます。</p>':state.view==='mocks'&&planner?planner.views().mocksHTML():state.view==='mock-records'&&planner?planner.views().mockDetailHTML():state.view==='flashcards'&&cards?cards.html():state.view==='planning'&&planner ? planner.views().planningHTML() : state.view==='diagnostics'&&planner ? planner.views().diagnosticsHTML() : state.view==='diagnostic'&&planner ? planner.views().diagnosticHTML() : state.view==='study' && current() ? views().studyHTML() : state.view==='topics' ? views().topicsHTML() : state.view==='review' ? views().reviewHTML() : state.view==='history' ? views().historyHTML() : state.view==='materials' ? views().materialsHTML() : views('home').homeHTML());
+  else main.innerHTML = (isWritten()?'<p>大問を読み込んでいます。</p>':['packs','pack'].includes(state.view)?examBrowser.html(examData(),state.view==='pack'?state.session.browseExamId:null):state.view==='mocks'&&planner?planner.views().mocksHTML():state.view==='mock-records'&&planner?planner.views().mockDetailHTML():state.view==='flashcards'&&cards?cards.html():state.view==='planning'&&planner ? planner.views().planningHTML() : state.view==='diagnostics'&&planner ? planner.views().diagnosticsHTML() : state.view==='diagnostic'&&planner ? planner.views().diagnosticHTML() : state.view==='study' && current() ? views().studyHTML() : state.view==='topics' ? views().topicsHTML() : state.view==='review' ? views().reviewHTML() : state.view==='history' ? views().historyHTML() : state.view==='materials' ? views().materialsHTML() : views('home').homeHTML());
 
   if(activeView()==='planning')planner?.restoreDrafts();
   if (focus) { main.focus({preventScroll:true}); window.scrollTo(0, preserveY ?? 0); }
   if(isWritten())written?.restoreDOM();
+  else if(['pack','packs'].includes(state.view))examBrowser.restorePosition(main);
 }
 let navigation=0;
 function go(view,options={}) { if(!store)return;if(isWritten()){navigation++;written?.setView(view).catch(e=>notice(e.message));return;}
  if(view==='topics'&&state.view!=='topics')state.settings.paperMode=state.settings.lastEntry;
+ const back=view==='history'&&['diagnostic','study'].includes(state.view)?recordPosition:null;
+ if(view!=='diagnostic')recordPosition=null;
  if(view==='history')fieldPartId=targetPartId;
  if(view==='review'){reviewTopicId=options.reviewTopicId||null;reviewPartId=options.reviewPartId||null;}
  // Between list screens only the checkpoint and applied settings can change.
@@ -251,6 +284,12 @@ function go(view,options={}) { if(!store)return;if(isWritten()){navigation++;wri
  learning?.apply(changed);
  save(changed?{changedAttempts:[...changed],checkForNewAttempts:true,progressChanged:false}:{});
  render();
+ if(back){
+  const button=main.querySelector(`[data-action="${back.action}"][data-id="${CSS.escape(back.id)}"]`);
+  for(const details of main.querySelectorAll('details'))if(back.expanded.includes(details.querySelector('summary')?.textContent))details.open=true;
+  button?.focus({preventScroll:true});
+  window.scrollTo(0,back.y);
+ }
 }
 async function pauseStudy(attempt) {
   if(!attempt||complete(attempt))return;
@@ -300,6 +339,13 @@ async function start(id, options=null, previous=state.session) {
   if(!usableOffline(q)) {notice('この問題はまだオフライン用に保存されていません。接続後に開いてください。');return;}
   await content.ensure(q.id);if(token!==navigation)return;
   const full=question(q.id);if(!studyAllowed(full)){notice('法令改正のある問題は除外中です。');return;}
+  if(session.examScope){
+   const remaining=remainingExam(session.examScope,q.id);
+   const pending=state.attempts.filter(a=>a.questionId===q.id&&!complete(a)&&sameExamSelection(a.practiceScope?.examScope,remaining)&&
+    !state.attempts.some(child=>child.continuationOf===a.id)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
+   if(pending)return await resume(pending.id);
+   session.examScope=remaining;
+  }
   state.session=session;if(session.intent!=='direct'){state.settings.lastEntry=session.paperMode||state.settings.paperMode;state.settings.paperMode=state.settings.lastEntry;}
   const old = current(); if(old && !complete(old)) { old.status='postponed'; old.updatedAt=now(); }
   const a=createAttempt(full,{topic:state.session.topic,readingNote:state.session.topic?readNote(state.session.topic):'',contentRevision:state.overrides[q.id]?.revision||'original'});
@@ -328,9 +374,16 @@ async function resume(id) {
   // a fresh UUID so two devices can both answer without overwriting each other.
   const targetStore=store,identity=await targetStore.identity(),remote=(await targetStore.remoteDevice?.(id));if(token!==navigation||targetStore!==store)return;
   if(!complete(a)&&identity.owner.startsWith('uid:')&&remote&&remote!==identity.deviceId&&learning&&learning.status()!=='synced'&&!learning.hasContext(id)){notice('別端末の再開範囲をまだ取得できません。設定の同期状態を確認してください。回答・ヒントは保持しています。');return;}
+  if(!complete(a)&&a.practiceScope?.examScope){
+   const q=question(a.questionId);
+   if(!q||!examOrder(qualification,targetPartId,a.practiceScope.examScope).includes(a.questionId)||!studyAllowed(q)||!usableOffline(q)){
+    notice('現在この試験回の問題は再開できません。記録は保持しています。');return;
+   }
+  }
   const fork=!complete(a)&&remote&&remote!==identity.deviceId;
   if(fork)a={...structuredClone(a),id:crypto.randomUUID(),continuationOf:id,continuedAt:now(),scrollY:0};
   const session=resumePractice(practiceTarget(mode),a,state.session);
+  if(state.view==='history'&&complete(a))Object.assign(session,directEntry(state),{returnRunId:null});
   const old=current();
   if(old&&old.id!==a.id&&!complete(old)){old.status='postponed';changed.add(old);}
   if(fork)state.attempts.push(a);
@@ -451,6 +504,23 @@ main.addEventListener('click',async e=>{
   if(el.dataset.view) { if(['all','paperless','desk'].includes(el.dataset.paperMode))state.settings.paperMode=el.dataset.paperMode;go(el.dataset.view,{reviewTopicId:el.dataset.reviewTopicId,reviewPartId:el.dataset.reviewPartId});if(el.dataset.openAi)await planner?.action({dataset:{action:'open-ai'}});return; }
   const action=el.dataset.action;if(action==='written-visual'){openWrittenVisual(el);return;}if(action==='offline-open'){await manageOffline(el);return;}if(isWritten()){if(action==='plan-start'){await written.action({dataset:{action:'written-plan'}});return;}const result=await written?.action(el);if(result?.ai)aiHandoff.open();if(result)return;if(await planner?.action(el))return;return;} const a=current();
   try {
+  if(action==='view-result'&&state.view==='history'){
+   rememberRecord(el);
+   await planner.action({dataset:{action:'resume-diagnostic',id:el.dataset.id}});return;
+  }
+  if(action==='written-packs'||action==='written-pack'){
+   const view=examBrowser.open(el);
+   state.session.browseExamId=el.dataset.pack||null;
+   if(view==='pack'&&current()&&complete(current()))state.currentId=null;
+   go(view);return;
+  }
+  if(action==='exam-resume'){examBrowser.remember(el);await resume(el.dataset.id);return;}
+  if(state.view==='pack'&&['written-start','written-recommend','written-sequence'].includes(action)){
+   const {scope,pending}=examBrowser.start(el,examData());
+   if(pending?.practiceScope?.examScope?.examId===scope.examId)await resume(pending.id);
+   else await start(el.dataset.id||null,{examScope:scope,examPartId:targetPartId,paperMode:state.settings.paperMode});
+   return;
+  }
   if(await personal?.action(el))return;
   if(await cards?.action(el))return;
   if(await planner?.action(el))return;
@@ -468,18 +538,24 @@ main.addEventListener('click',async e=>{
   else if(action==='topic-session') { if(!topics().includes(el.dataset.topic))return;start(null,{topic:el.dataset.topic,examPartId:el.dataset.partId||null,paperMode:el.dataset.paperMode||state.settings.paperMode}); }
   else if(action==='zoom') openImage(el.dataset.id,Number(el.dataset.image));
   else if(action==='ask-ai') aiHandoff.open();
+  else if(action==='unseen'){catalog={year:'',season:'',topic:'',query:'',enriched:false,unseen:true,page:1};go('materials');}
   else if(action==='catalog-page'){catalog.page=Number(el.dataset.page);render();}
   else if(action==='reset-filters'){catalog={year:'',season:'',topic:'',query:'',enriched:false,page:1};render();}
   else if(action==='trend-point'){trendPointDate=el.dataset.date;const data=learningTrend({qualification,attempts:state.attempts,questions:base,plan:planner?.plan(),examPartId:fieldPartId,topicId:trendTopicId});document.querySelector('.growth-detail').innerHTML=trendDetailHTML(data,trendPointDate);document.querySelectorAll('.growth-point').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.date===trendPointDate)));}
 
   else if(action==='plan-start'){
     const scope=planScope(activePhase(planner?.plan()),targetPartId,state.view);
-    await start(null,{...scope,intent:'topic',paperMode:el.dataset.paperMode||state.settings.paperMode});
+    await start(null,{...scope,intent:'topic',paperMode:state.settings.paperMode});
   }
+  else if(action==='daily-review')await startDailyReview();
   else if(action==='review-start')await start(el.dataset.id,{intent:'review',topicId:reviewTopicId,examPartId:reviewPartId,paperMode:'all',returnView:'review'});
   else if(action==='start')await start(el.dataset.id,directEntry(state));
   else if(action==='direct-return')await returnFromDirect();
-  else if(action==='resume') await resume(el.dataset.id);
+  else if(action==='resume'){
+   const attempt=state.attempts.find(a=>a.id===el.dataset.id);
+   if(state.view==='history'&&attempt&&complete(attempt))rememberRecord(el);
+   await resume(el.dataset.id);
+  }
   else if(action==='latest-hints') await useLatestHints();
   else if(action==='next') start();
   else if(action==='postpone'&&a&&!complete(a)){const before={status:a.status,deferred:a.deferred,updatedAt:a.updatedAt,excludedQuestionIds:state.session.excludedQuestionIds};a.status='postponed';a.deferred=true;a.updatedAt=now();state.session.excludedQuestionIds=[...new Set([...(state.session.excludedQuestionIds||[]),a.questionId])];state.currentId=null;if(!await save({learningOperations:[learning?.operation('deferred',{questionId:a.questionId,value:true})].filter(Boolean)})){Object.assign(a,{status:before.status,deferred:before.deferred,updatedAt:before.updatedAt});state.currentId=a.id;state.session.excludedQuestionIds=before.excludedQuestionIds||[];render(false);return;}if(state.session.intent==='direct'){go(state.session.returnView==='study'?'home':state.session.returnView||'home');notice('先送りした問題は記録から再開できます。');}else if(pickQuestion().kind==='question')await start();else {const reason=pickQuestion().reason;go('home');notice(reason);}}
@@ -499,10 +575,15 @@ document.querySelectorAll('header [data-view], .sidebar [data-view]').forEach(b=
 main.addEventListener('toggle',e=>planner?.toggle(e.target),true);
 main.addEventListener('focusin',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.focus(topic.id);});
 main.addEventListener('focusout',e=>{const topic=qualification?.topics.find(t=>t.name===e.target.dataset.readingTopic);if(topic)personal?.blur(topic.id);});
-main.addEventListener('compositionend',e=>{if(isWritten())written?.input(e.target);});
+main.addEventListener('compositionend',e=>{
+ if(isWritten())written?.input(e.target);
+ else examBrowser.input(e.target,examData);
+});
 main.addEventListener('input',e=>{
+ if(e.isComposing&&e.target.closest('.exam-filter'))return;
+ if(!isWritten()&&examBrowser.input(e.target,examData))return;
  updateChoiceSelection(e.target);
- if(isWritten()&&(e.isComposing||written?.input(e.target)))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
+ if(isWritten()&&(e.isComposing||written?.input(e.target)))return;if(planner?.input(e.target))return;if(e.target.closest('#catalog-form')){const f=new FormData($('#catalog-form'));catalog={pack:String(f.get('pack')||''),year:String(f.get('year')||''),season:String(f.get('season')||''),topic:String(f.get('topic')),query:String(f.get('query')),enriched:f.has('enriched'),unseen:f.has('unseen'),page:1};$('#catalog-results').innerHTML=views().catalogRowsHTML();return;}if(e.target.dataset.readingTopic){const topic=qualification.topics.find(t=>t.name===e.target.dataset.readingTopic);state.readingNotes[topic?.id||e.target.dataset.readingTopic]=e.target.value.slice(0,200);save();if(topic)personal?.edit(topic.id,e.target.value.slice(0,200));const summary=e.target.closest('.field-note-editor')?.querySelector('summary');if(summary)summary.textContent=e.target.value.trim()||'教科書メモ';}});
 main.addEventListener('change',async e=>{
   if(e.target.id==='import-cards'){try{await cards.importFile(e.target.files[0]);}catch(error){notice(error.message+' 現在の記録は変更していません。');}finally{e.target.value='';}return;}
   if(await cards?.change(e.target))return;
@@ -525,7 +606,7 @@ async function manageOffline(el){
  try{
   const {openOffline}=await import('./features/offline.js');
   if($('#settings-dialog').open)$('#settings-dialog').close();
-  await openOffline({content,qualification,partId:targetPartId,packId:el.dataset.pack,rootURL:appRoot,getOnline:()=>online,onChanged:async()=>{await refreshOfflineQuestions();await written?.refreshAvailability();if(['home','pack'].includes(activeView()))render(false);}});
+  await openOffline({content,qualification,partId:targetPartId,examId:el.dataset.exam,packId:el.dataset.pack,rootURL:appRoot,getOnline:()=>online,onChanged:async()=>{await refreshOfflineQuestions();await written?.refreshAvailability();if(['home','pack'].includes(activeView()))render(false);}});
  }catch(error){notice(error.message);}
 }
 function refreshDeskSettings(){
