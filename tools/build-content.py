@@ -449,9 +449,11 @@ def compile_qualification(root, id):
     for case in case_rows:
         case_counts[case['examPartId']]+=1
     sessions = root / 'content' / id / 'exam-sessions.json'
-    if sessions.is_file():
-        manifest['examSessions'] = compile_exam_sessions(
-            json.loads(sessions.read_text()), questions, case_rows, (cases or {}).get('index', []))
+    # An explicit empty list distinguishes a subject without exams from a
+    # cached manifest that predates the exam index.
+    manifest['examSessions'] = compile_exam_sessions(
+        json.loads(sessions.read_text()) if sessions.is_file() else [],
+        questions, case_rows, (cases or {}).get('index', []))
     for part in config['examParts']:
         if not part['practiceAvailable']:
             continue

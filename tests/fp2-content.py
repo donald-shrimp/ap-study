@@ -183,7 +183,13 @@ if (quality_root/'manifest.json').is_file():
  validate_workspace(ROOT)
  ap_manifest=quality_root/'baseline/ap-manifest.json'
 assert hashlib.sha256(ap_manifest.read_bytes()).hexdigest()==preserved['data/qualifications/ap/manifest.json']['fileSHA256']
-assert hashlib.sha256((ROOT/'data/qualifications/ab730/manifest.json').read_bytes()).hexdigest()==preserved['data/qualifications/ab730/manifest.json']['fileSHA256']
+# Reproduce the historical manifest without the two new navigation fields.
+# Keep the original preservation digest and check the new values separately.
+ab_path='data/qualifications/ab730/manifest.json'
+ab_manifest=read(ROOT/ab_path)
+assert ab_manifest.pop('searchBySource') is True and ab_manifest.pop('examSessions')==[]
+ab_original=(json.dumps(ab_manifest,ensure_ascii=False,separators=(',',':'))+'\n').encode()
+assert hashlib.sha256(ab_original).hexdigest()==preserved[ab_path]['fileSHA256']
 
 for text,expected in [('１，４９０，０００','1490000'),('0.4350','0.435'),('1,49',None),('149万円',None),('1e6',None),('①',None)]:assert decimal_value(text)==expected
 with tempfile.TemporaryDirectory(prefix='fp2-content-') as d:
