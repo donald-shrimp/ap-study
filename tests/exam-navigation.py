@@ -78,9 +78,15 @@ def check(browser,q,part,count):
             assert page.locator('[data-offline-row]').get_attribute('data-offline-row')=='pack-r07a-objective'
             page.locator('[data-offline-save]').click()
             page.locator('#offline-message').filter(has_text='保存できました').wait_for(timeout=60000)
+            # The saved message precedes the inventory rescan and its redraw.
+            page.locator('[data-offline-cancel]').wait_for(state='hidden')
             page.locator('[data-offline-close]').click()
+            online_search=page.locator('[name=exam-query]').element_handle()
             page.context.set_offline(True)
-            page.wait_for_function('!navigator.onLine')
+            # navigator.onLine changes before the offline event and availability check.
+            page.locator('#offline-status').wait_for()
+            page.wait_for_function('input => !input.isConnected',arg=online_search)
+            assert not page.evaluate('navigator.onLine')
         query=page.locator('[name=exam-query]')
         query.fill('存在しない条件')
         assert rows.count()==0 and page.locator('[data-action=written-sequence]').is_disabled()

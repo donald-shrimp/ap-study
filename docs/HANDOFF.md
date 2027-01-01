@@ -2,6 +2,14 @@
 
 ## 共通学習プラットフォーム
 
+2027-01-02、[PR #128](https://github.com/donald-shrimp/ap-study/pull/128) を `main` に統合し、`34467a4` を[GitHub Pages](https://donald-shrimp.github.io/ap-study/)に公開した。シェル版は `20270102-exam-sessions`。
+
+- [配信ジョブ](https://github.com/donald-shrimp/ap-study/actions/runs/53162288980)成功。公開URLのゲスト環境で3資格5科目の3タブ、試験回の有無・一覧・演習・再開、科目Aのオフライン演習、診断と模試の結果表示を確認。端末に保存されたHTML・JS・CSS全107ファイル、配信中の `sw.js` と3資格のマニフェストが公開コミットと一致した。
+- ローカルで旧版から更新後の初回表示と選択・ヒントの保持、Node 378件とエミュレーターのRules 21件を確認。管理者から本番Rules反映済みの報告あり。複数端末で利用する場合は全端末を更新してから試験回演習を開始する。実機の日本語入力と実アカウントの端末間同期は未確認。
+- 公開後の検査で、オフライン時の検索入力が画面の再描画より先に走る場合があった。`tests/exam-navigation.py` で保存後の再走査とオフライン表示への切替を待ってから検索を検証する。
+
+### 前回の公開
+
 2026-12-19、[PR #127](https://github.com/donald-shrimp/ap-study/pull/127) を `main` に統合し、`de275d7` を[GitHub Pages](https://donald-shrimp.github.io/ap-study/)に公開した。シェル版は `20261218-case-prompt`。直前の公開版は `cd3116f`。[実行計画](PLAN.md)の反復6で切り替えを確認中。
 
 ### 公開結果と次の確認
